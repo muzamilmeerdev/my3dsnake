@@ -214,6 +214,43 @@ class MainActivity : AppCompatActivity(), GameListener {
         } catch (_: Exception) {}
     }
 
+    // ===== Post Immediate Welcome Notification on App Launch =====
+    private fun sendImmediateWelcomeNotification() {
+        try {
+            val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+            val channelId = "snake_3d_channel"
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val channel = android.app.NotificationChannel(
+                    channelId,
+                    "3D Snake Reminders",
+                    android.app.NotificationManager.IMPORTANCE_DEFAULT
+                ).apply {
+                    description = "3D Snake Game Reminders and Updates"
+                }
+                notificationManager.createNotificationChannel(channel)
+            }
+
+            val launchIntent = Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+            }
+            val pendingIntent = android.app.PendingIntent.getActivity(
+                this, 0, launchIntent,
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) android.app.PendingIntent.FLAG_IMMUTABLE else 0
+            )
+
+            val builder = NotificationCompat.Builder(this, channelId)
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentTitle("🐍 3D Snake Master Active!")
+                .setContentText("100 Levels • Ultra 3D Slither ready to play!")
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .setContentIntent(pendingIntent)
+                .setAutoCancel(true)
+
+            notificationManager.notify(1000, builder.build())
+        } catch (_: Exception) {}
+    }
+
     private fun schedule30MinNotification() {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -221,6 +258,8 @@ class MainActivity : AppCompatActivity(), GameListener {
                     requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 101)
                 }
             }
+            sendImmediateWelcomeNotification()
+
             val intent = Intent(this, NotificationReceiver::class.java)
             val pendingIntent = android.app.PendingIntent.getBroadcast(
                 this, 1001, intent,
@@ -263,27 +302,34 @@ class MainActivity : AppCompatActivity(), GameListener {
     // ===== Direct OTA In-App APK Update Checker (Without Play Store) =====
     private fun checkDirectApkUpdate() {
         Executors.newSingleThreadExecutor().execute {
-            try {
-                val url = URL("https://raw.githubusercontent.com/muzamilmeerdev/my3dsnake/main/version.json")
-                val connection = url.openConnection() as HttpURLConnection
-                connection.connectTimeout = 3000
-                connection.readTimeout = 3000
-                if (connection.responseCode == 200) {
-                    val jsonStr = connection.inputStream.bufferedReader().use { it.readText() }
-                    val json = JSONObject(jsonStr)
-                    val latestCode = json.optInt("latestVersionCode", 2)
-                    val apkUrl = json.optString("apkUrl", "https://github.com/muzamilmeerdev/my3dsnake/releases/latest")
-                    val notes = json.optString("releaseNotes", "🔥 New 3D Levels & Enhancements Available!")
+            val urls = listOf(
+                "https://raw.githubusercontent.com/muzamilmeerdev/my3dsnake/main/version.json",
+                "https://raw.githubusercontent.com/muzamilmeerdev/3D-Snake/main/version.json"
+            )
+            for (urlString in urls) {
+                try {
+                    val url = URL(urlString)
+                    val connection = url.openConnection() as HttpURLConnection
+                    connection.connectTimeout = 3000
+                    connection.readTimeout = 3000
+                    if (connection.responseCode == 200) {
+                        val jsonStr = connection.inputStream.bufferedReader().use { it.readText() }
+                        val json = JSONObject(jsonStr)
+                        val latestCode = json.optInt("latestVersionCode", 2)
+                        val apkUrl = json.optString("apkUrl", "https://github.com/muzamilmeerdev/my3dsnake/releases/latest")
+                        val notes = json.optString("releaseNotes", "🔥 New 3D Levels & Enhancements Available!")
 
-                    @Suppress("DEPRECATION")
-                    val currentCode = packageManager.getPackageInfo(packageName, 0).versionCode
-                    if (latestCode > currentCode) {
-                        runOnUiThread {
-                            showDirectUpdateDialog(apkUrl, notes)
+                        @Suppress("DEPRECATION")
+                        val currentCode = packageManager.getPackageInfo(packageName, 0).versionCode
+                        if (latestCode > currentCode) {
+                            runOnUiThread {
+                                showDirectUpdateDialog(apkUrl, notes)
+                            }
+                            break
                         }
                     }
-                }
-            } catch (_: Exception) {}
+                } catch (_: Exception) {}
+            }
         }
     }
 

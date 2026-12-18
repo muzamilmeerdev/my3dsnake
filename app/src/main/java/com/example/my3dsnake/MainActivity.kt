@@ -445,7 +445,7 @@ class MainActivity : AppCompatActivity(), GameListener {
         }
 
         // ----- 🌟 TOP DEVELOPER WATERMARK BANNER (100% VISIBLE AT TOP) -----
-        val tvTopWatermark = label("Developed by Muzamil Ahmad Mir", 11f, bold = true, color = 0xEE38F2A0.toInt()).apply {
+        val tvTopWatermark = label("Developed by muzamilmeerdev", 11f, bold = true, color = 0xEE38F2A0.toInt()).apply {
             gravity = Gravity.CENTER
             background = pill(0xE60A0F1E.toInt(), 0x5538F2A0.toInt(), r = 12)
             setPadding(dp(16), dp(3), dp(16), dp(3))

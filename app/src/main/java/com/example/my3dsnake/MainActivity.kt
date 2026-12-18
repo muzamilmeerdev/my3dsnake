@@ -529,7 +529,7 @@ class MainActivity : AppCompatActivity(), GameListener {
         root.addView(bottomBar, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START))
 
         // ===== Spacious & Elegant Main Menu Card Overlay =====
-        tvTitle = label("🐍 3D SNAKE", 32f, color = green).apply {
+        tvTitle = label("🐉 3D SNAKE MASTER", 30f, color = green).apply {
             gravity = Gravity.CENTER
             setShadowLayer(14f, 0f, 0f, green)
         }
@@ -694,7 +694,7 @@ class MainActivity : AppCompatActivity(), GameListener {
         }
 
         // ===== 🌟 STYLISH 3D SNAKE SPLASH SCREEN OVERLAY =====
-        val tvSplashIcon = label("🐍", 64f).apply { gravity = Gravity.CENTER }
+        val tvSplashIcon = label("🐉👑", 64f).apply { gravity = Gravity.CENTER }
         val tvSplashTitle = label("3D SNAKE MASTER", 26f, bold = true, color = green).apply {
             gravity = Gravity.CENTER
             setShadowLayer(16f, 0f, 0f, green)

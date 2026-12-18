@@ -302,16 +302,18 @@ class MainActivity : AppCompatActivity(), GameListener {
     // ===== Direct OTA In-App APK Update Checker (Without Play Store) =====
     private fun checkDirectApkUpdate() {
         Executors.newSingleThreadExecutor().execute {
+            val ts = System.currentTimeMillis()
             val urls = listOf(
-                "https://raw.githubusercontent.com/muzamilmeerdev/my3dsnake/main/version.json",
-                "https://raw.githubusercontent.com/muzamilmeerdev/3D-Snake/main/version.json"
+                "https://raw.githubusercontent.com/muzamilmeerdev/my3dsnake/main/version.json?t=$ts",
+                "https://raw.githubusercontent.com/muzamilmeerdev/3D-Snake/main/version.json?t=$ts"
             )
             for (urlString in urls) {
                 try {
                     val url = URL(urlString)
                     val connection = url.openConnection() as HttpURLConnection
-                    connection.connectTimeout = 3000
-                    connection.readTimeout = 3000
+                    connection.connectTimeout = 4000
+                    connection.readTimeout = 4000
+                    connection.instanceFollowRedirects = true
                     if (connection.responseCode == 200) {
                         val jsonStr = connection.inputStream.bufferedReader().use { it.readText() }
                         val json = JSONObject(jsonStr)

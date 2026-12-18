@@ -336,42 +336,45 @@ class MainActivity : AppCompatActivity(), GameListener {
     }
 
     private fun showDirectUpdateDialog(apkUrl: String, notes: String) {
-        val dialog = LinearLayout(this).apply {
+        val dialogContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            background = pill(0xF80A0F1E.toInt(), 0xAA38F2A0.toInt(), r = 28)
-            setPadding(dp(24), dp(24), dp(24), dp(24))
+            background = pill(0xFA0A0F1E.toInt(), 0xFF38F2A0.toInt(), r = 32)
+            setPadding(dp(28), dp(28), dp(28), dp(24))
 
-            val title = label("🚀 NEW UPDATE AVAILABLE!", 18f, bold = true, color = green).apply {
+            val icon = label("🚀✨", 42f).apply { gravity = Gravity.CENTER }
+            val title = label("NEW UPDATE AVAILABLE!", 19f, bold = true, color = green).apply {
                 gravity = Gravity.CENTER
+                setShadowLayer(10f, 0f, 0f, green)
             }
             val msg = label(notes, 13f, bold = false, color = Color.WHITE).apply {
                 gravity = Gravity.CENTER
-                setPadding(0, dp(8), 0, dp(18))
+                setPadding(0, dp(10), 0, dp(20))
             }
 
             val btnUpdate = Button(context).apply {
-                text = "▶ UPDATE NOW"
+                text = "▶  UPDATE NOW (v1.5)"
                 isAllCaps = false
-                textSize = 14f
+                textSize = 15f
                 setTextColor(0xFF04281A.toInt())
                 setTypeface(typeface, Typeface.BOLD)
-                background = pill(green, 0xFF55FFBA.toInt(), r = 22)
-                setPadding(dp(24), dp(10), dp(24), dp(10))
+                background = pill(green, 0xFF55FFBA.toInt(), r = 26)
+                setPadding(dp(28), dp(12), dp(28), dp(12))
                 setOnClickListener {
                     openUrl(apkUrl)
                 }
             }
 
+            addView(icon)
             addView(title)
             addView(msg)
             addView(btnUpdate, LinearLayout.LayoutParams(-2, -2))
         }
 
         val updateOverlay = FrameLayout(this).apply {
-            setBackgroundColor(0xB3000000.toInt())
-            addView(dialog, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER).apply {
-                leftMargin = dp(28); rightMargin = dp(28)
+            setBackgroundColor(0xCC000000.toInt())
+            addView(dialogContainer, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER).apply {
+                leftMargin = dp(24); rightMargin = dp(24)
             })
         }
         val root = findViewById<ViewGroup>(android.R.id.content)
@@ -995,6 +998,16 @@ class GameRenderer(
     private var fxText = ""
     private val random = Random.Default
 
+    // Ambient 3D Cosmic Starfield Background Particles
+    private val starfield = Array(45) {
+        floatArrayOf(
+            (random.nextFloat() - .5f) * 65f,
+            random.nextFloat() * 30f + 2f,
+            (random.nextFloat() - .5f) * 65f,
+            random.nextFloat() * .06f + .03f
+        )
+    }
+
     // ---------- Helpers ----------
     private fun rgb(c: Int) = floatArrayOf(Color.red(c) / 255f, Color.green(c) / 255f, Color.blue(c) / 255f)
 
@@ -1454,6 +1467,18 @@ class GameRenderer(
             val h = obstHeights[i]
             drawMesh(cubeMesh, worldX(obstacles[i].x), h / 2f, worldZ(obstacles[i].z), .9f, h, .9f, 0f, wallC, 1f, .25f)
         }
+
+        // Ambient 3D Cosmic Starfield Particles
+        val starC = rgb(theme.wall)
+        for (st in starfield) {
+            val sy = st[1] + sin(elapsedTime * 2f + st[0]) * .3f
+            drawMesh(cubeMesh, st[0], sy, st[2], st[3], st[3], st[3], elapsedTime * 30f, starC, .6f, .8f)
+        }
+
+        // Animated Pulsating Glowing Aura Disc below Apple
+        val auraScale = .92f + sin(elapsedTime * 8f) * .18f
+        val auraColor = if (isGoldenApple) floatArrayOf(1f, .85f, .10f) else floatArrayOf(1f, .20f, .30f)
+        drawMesh(sphereMesh, worldX(foodX), .01f, worldZ(foodZ), auraScale, .01f, auraScale, 0f, auraColor, .55f, .9f)
 
         // Animated Glossy Food / Apple or Rare Golden Apple
         val foodY = .5f + sin(elapsedTime * 4f) * .12f

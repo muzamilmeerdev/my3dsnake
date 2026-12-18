@@ -4,17 +4,16 @@ import android.annotation.SuppressLint
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.res.ColorStateList
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.net.Uri
-import android.opengl.GLES20
-import android.opengl.GLSurfaceView
-import android.opengl.Matrix
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -23,6 +22,7 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -30,8 +30,8 @@ import android.view.WindowManager
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.ProgressBar
 import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.NotificationCompat
 import androidx.core.view.WindowCompat
@@ -43,17 +43,13 @@ import com.google.android.play.core.install.model.UpdateAvailability
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
-import java.nio.FloatBuffer
 import java.util.ArrayDeque
+import java.util.Locale
 import java.util.concurrent.Executors
-import javax.microedition.khronos.egl.EGLConfig
-import javax.microedition.khronos.opengles.GL10
 import kotlin.math.*
 import kotlin.random.Random
 
-// ===== Broadcast Receiver for Every 30 Min Game Engagement Notifications =====
+// ===== Broadcast Receiver for Notifications =====
 class NotificationReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         try {
@@ -63,10 +59,10 @@ class NotificationReceiver : BroadcastReceiver() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val channel = android.app.NotificationChannel(
                     channelId,
-                    "3D Snake Reminders",
+                    "Nokia Snake Reminders",
                     android.app.NotificationManager.IMPORTANCE_DEFAULT
                 ).apply {
-                    description = "3D Snake Game Reminders and Updates"
+                    description = "Nokia Snake Xenzia 1997 Game Reminders"
                 }
                 notificationManager.createNotificationChannel(channel)
             }
@@ -80,10 +76,9 @@ class NotificationReceiver : BroadcastReceiver() {
             )
 
             val messages = arrayOf(
-                Pair("🐍 Snake is Hungry!", "Come back and conquer 100 3D levels!"),
-                Pair("🌟 Golden Apples Waiting!", "Golden bonus apples are spawning now! Can you catch them?"),
-                Pair("🏆 Break Your High Score!", "Your 3D Snake is waiting for a new record!"),
-                Pair("👑 Master 100 Levels!", "New levels unlocked! Slither back in now!")
+                Pair("🐍 Snake Xenzia 1997 Calls!", "Come back and play classic Nokia Snake Xenzia!"),
+                Pair("🌟 High Score Challenge!", "Can you beat your retro Nokia record?"),
+                Pair("🏆 Master Campaign & Mazes!", "5 Classic Nokia mazes waiting for you!")
             )
             val selected = messages[Random.nextInt(messages.size)]
 
@@ -131,14 +126,28 @@ object Haptics {
     }
 
     @SuppressLint("MissingPermission")
-    fun power() {
+    fun bonus() {
         try {
             vibrator?.let {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    it.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 30, 40, 50), -1))
+                    it.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 30, 20, 40), -1))
                 } else {
                     @Suppress("DEPRECATION")
-                    it.vibrate(80)
+                    it.vibrate(60)
+                }
+            }
+        } catch (_: Exception) {}
+    }
+
+    @SuppressLint("MissingPermission")
+    fun click() {
+        try {
+            vibrator?.let {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    it.vibrate(VibrationEffect.createOneShot(12, VibrationEffect.DEFAULT_AMPLITUDE))
+                } else {
+                    @Suppress("DEPRECATION")
+                    it.vibrate(12)
                 }
             }
         } catch (_: Exception) {}
@@ -149,72 +158,847 @@ object Haptics {
         try {
             vibrator?.let {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    it.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 100, 80, 200, 100, 300), -1))
+                    it.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 80, 50, 150), -1))
                 } else {
                     @Suppress("DEPRECATION")
-                    it.vibrate(longArrayOf(0, 100, 80, 200, 100, 300), -1)
+                    it.vibrate(longArrayOf(0, 80, 50, 150), -1)
                 }
             }
         } catch (_: Exception) {}
     }
 }
 
-class MainActivity : AppCompatActivity(), GameListener {
+// ===== Authentic 8-Bit Nokia Beep Sound Synthesizer =====
+object NokiaAudioSynth {
+    @Volatile
+    var muted = false
 
-    private lateinit var glView: GLSurfaceView
-    private lateinit var renderer: GameRenderer
-    private lateinit var tvScore: TextView
-    private lateinit var tvBest: TextView
-    private lateinit var tvLevel: TextView
-    private lateinit var tvFx: TextView
-    private lateinit var tvToast: TextView
-    private lateinit var tvBanner: TextView
-    private lateinit var tvBannerSub: TextView
-    private lateinit var bar: ProgressBar
-    private lateinit var overlay: LinearLayout
-    private lateinit var splashOverlay: FrameLayout
-    private lateinit var tvTitle: TextView
-    private lateinit var tvMsg: TextView
-    private lateinit var btnContinue: Button
-    private lateinit var btnReset: Button
-    private lateinit var skinBtn: Button
-    private lateinit var btnEasy: Button
-    private lateinit var btnMedium: Button
-    private lateinit var btnHard: Button
+    private const val SAMPLE_RATE = 22050
+    private val executor = Executors.newCachedThreadPool()
+
+    private fun generateSquareWave(freq: Double, durationMs: Int, volume: Double = 0.3): ShortArray {
+        val numSamples = SAMPLE_RATE * durationMs / 1000
+        val buffer = ShortArray(numSamples)
+        val periodSamples = SAMPLE_RATE / freq
+        for (i in 0 until numSamples) {
+            val p = (i % periodSamples) / periodSamples
+            val sampleVal = if (p < 0.5) volume else -volume
+            val envelope = (1.0 - i.toDouble() / numSamples).pow(0.5)
+            buffer[i] = (sampleVal * envelope * 32767).toInt().coerceIn(-32768, 32767).toShort()
+        }
+        return buffer
+    }
+
+    private fun playBuffer(data: ShortArray) {
+        if (muted) return
+        executor.execute {
+            try {
+                val track = AudioTrack.Builder()
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_GAME)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build()
+                    )
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setSampleRate(SAMPLE_RATE)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .build()
+                    )
+                    .setBufferSizeInBytes(data.size * 2)
+                    .setTransferMode(AudioTrack.MODE_STATIC)
+                    .build()
+
+                track.write(data, 0, data.size)
+                track.play()
+                Thread.sleep(data.size * 1000L / SAMPLE_RATE + 30)
+                track.release()
+            } catch (_: Exception) {}
+        }
+    }
+
+    fun turn() = playBuffer(generateSquareWave(1200.0, 15, 0.25))
+    fun eat() {
+        val s1 = generateSquareWave(700.0, 40, 0.3)
+        val s2 = generateSquareWave(1300.0, 60, 0.35)
+        val combined = ShortArray(s1.size + s2.size)
+        System.arraycopy(s1, 0, combined, 0, s1.size)
+        System.arraycopy(s2, 0, combined, s1.size, s2.size)
+        playBuffer(combined)
+    }
+    fun eatBonus() {
+        val s1 = generateSquareWave(1100.0, 50, 0.35)
+        val s2 = generateSquareWave(1500.0, 50, 0.35)
+        val s3 = generateSquareWave(1900.0, 70, 0.4)
+        val combined = ShortArray(s1.size + s2.size + s3.size)
+        System.arraycopy(s1, 0, combined, 0, s1.size)
+        System.arraycopy(s2, 0, combined, s1.size, s2.size)
+        System.arraycopy(s3, 0, combined, s1.size + s2.size, s3.size)
+        playBuffer(combined)
+    }
+    fun stageClear() {
+        val notes = doubleArrayOf(523.25, 659.25, 784.00, 1046.50)
+        var totalLen = 0
+        val parts = mutableListOf<ShortArray>()
+        for (f in notes) {
+            val buf = generateSquareWave(f, 80, 0.35)
+            parts.add(buf)
+            totalLen += buf.size
+        }
+        val combined = ShortArray(totalLen)
+        var offset = 0
+        for (buf in parts) {
+            System.arraycopy(buf, 0, combined, offset, buf.size)
+            offset += buf.size
+        }
+        playBuffer(combined)
+    }
+    fun click() = playBuffer(generateSquareWave(900.0, 10, 0.2))
+    fun gameOver() {
+        val s1 = generateSquareWave(600.0, 120, 0.35)
+        val s2 = generateSquareWave(400.0, 140, 0.35)
+        val s3 = generateSquareWave(250.0, 250, 0.4)
+        val combined = ShortArray(s1.size + s2.size + s3.size)
+        System.arraycopy(s1, 0, combined, 0, s1.size)
+        System.arraycopy(s2, 0, combined, s1.size, s2.size)
+        System.arraycopy(s3, 0, combined, s1.size + s2.size, s3.size)
+        playBuffer(combined)
+    }
+}
+
+// ===== Pixel Point Data Class =====
+data class Point(val x: Int, val y: Int)
+
+// ===== Nokia 1100 Retro LCD Screen View =====
+@SuppressLint("ViewExplicitlyRequestedUnused")
+class NokiaLcdView(context: Context) : View(context) {
+
+    // Grid Dimensions (Nokia 84x48 resolution -> 20x12 grid)
+    val gridWidth = 20
+    val gridHeight = 12
+
+    // Game States & Modes
+    companion object {
+        const val STATE_MENU = 0
+        const val STATE_PLAYING = 1
+        const val STATE_PAUSED = 2
+        const val STATE_GAMEOVER = 3
+        const val STATE_MODE_SELECT = 4
+        const val STATE_MAZE_SELECT = 5
+        const val STATE_LEVEL_SELECT = 6
+        const val STATE_HIGHSCORE = 7
+        const val STATE_STAGE_CLEAR = 8
+
+        const val MODE_CLASSIC = 0 // Borderless edge wrap
+        const val MODE_MODERN = 1  // Single maze layout
+        const val MODE_CAMPAIGN = 2// 5 Mazes progression (12 food/stage)
+
+        const val CAMPAIGN_STAGE_GOAL = 12
+    }
+
+    var currentState = STATE_MENU
+    var currentMode = MODE_CLASSIC
+    var currentMazeIndex = 0 // 0: Box, 1: Tunnel, 2: Mill, 3: Rails, 4: Apartment
+    var currentLevel = 3 // 1 (Slowest) to 8 (Fastest)
+
+    var menuIndex = 0
+    var pauseMenuIndex = 0
+
+    // Campaign Stage Tracking
+    var campaignStage = 1 // Stage 1 to 5
+    var stageFoodsEaten = 0
+
+    // Snake State
+    val snake = ArrayDeque<Point>()
+    var dirX = 1
+    var dirY = 0
+    var nextDirX = 1
+    var nextDirY = 0
+
+    // Food & Bonus
+    var food = Point(5, 5)
+    var regularFoodsEatenTotal = 0
+
+    var bonusItemActive = false
+    var bonusItem = Point(-1, -1)
+    var bonusTimer = 0 // Max 28 ticks
+    val maxBonusTimer = 28
+
+    var score = 0
+    val mazeNames = arrayOf("1. Box", "2. Tunnel", "3. Mill", "4. Rails", "5. Apartment")
+    val modeNames = arrayOf("Classic", "Modern", "Campaign")
+    val mainMenuItems = arrayOf("New Game", "Game Mode", "Select Maze", "Speed Level", "High Scores", "Sound")
+    val pauseMenuItems = arrayOf("Resume Game", "Restart", "Quit to Menu")
+
+    // Maze Obstacle Walls
+    val obstacles = mutableListOf<Point>()
+
+    // Colors & Paints
+    private val lcdBgColor = Color.parseColor("#A4B424") // Authentic Backlit Yellow-Green
+    private val pixelColor = Color.parseColor("#1B2904") // Soft Dark Monochrome Pixel
+    private val gridLineColor = Color.parseColor("#98A820") // Subtle LCD pixel grid overlay
+
+    private val lcdBgPaint = Paint().apply { color = lcdBgColor; style = Paint.Style.FILL }
+    private val pixelPaint = Paint().apply { color = pixelColor; style = Paint.Style.FILL; isAntiAlias = true }
+    private val pixelStrokePaint = Paint().apply { color = pixelColor; style = Paint.Style.STROKE; strokeWidth = 3.5f }
+    private val gridPaint = Paint().apply { color = gridLineColor; style = Paint.Style.STROKE; strokeWidth = 1f }
+
+    private val textPaint = Paint().apply {
+        color = pixelColor
+        typeface = Typeface.MONOSPACE
+        isAntiAlias = true
+        isFakeBoldText = true
+    }
+    private val highlightTextPaint = Paint().apply {
+        color = lcdBgColor
+        typeface = Typeface.MONOSPACE
+        isAntiAlias = true
+        isFakeBoldText = true
+    }
+
+    private val tempRect = RectF()
 
     private val handler = Handler(Looper.getMainLooper())
-    private val skinNames = arrayOf("🟢 Emerald", "🔥 Fire", "🧊 Ice", "🌈 Rainbow")
-    private var skinIdx = 0
-    private var savedLevel = 1
-    private var currentDifficulty = 1 // 0: Easy, 1: Medium, 2: Hard
-    private val green = 0xFF38F2A0.toInt()
+    private var gameLoopRunnable: Runnable? = null
+    var onScoreSavedListener: ((Int, Int) -> Unit)? = null
+
+    init {
+        resetGame()
+    }
+
+    fun startNewGame() {
+        score = 0
+        regularFoodsEatenTotal = 0
+        if (currentMode == MODE_CAMPAIGN) {
+            campaignStage = 1
+            currentMazeIndex = 0 // Stage 1 starts at Maze 1 (Box)
+        }
+        resetGame()
+        currentState = STATE_PLAYING
+        startGameLoop()
+    }
+
+    fun resetGame() {
+        snake.clear()
+        // Center initial position
+        snake.addFirst(Point(6, 6))
+        snake.addFirst(Point(7, 6))
+        snake.addFirst(Point(8, 6))
+        snake.addFirst(Point(9, 6))
+        dirX = 1; dirY = 0
+        nextDirX = 1; nextDirY = 0
+        stageFoodsEaten = 0
+        bonusItemActive = false
+        setupObstacles()
+        spawnFood()
+    }
+
+    // ===== ALL 5 MAZES (EXACT SPECIFICATIONS) =====
+    private fun setupObstacles() {
+        obstacles.clear()
+
+        // Classic mode has NO walls
+        if (currentMode == MODE_CLASSIC) return
+
+        val mazeToBuild = if (currentMode == MODE_CAMPAIGN) (campaignStage - 1) else currentMazeIndex
+
+        when (mazeToBuild) {
+            0 -> { // MAZE 1 - BOX: Solid perimeter wall
+                for (x in 0 until gridWidth) {
+                    obstacles.add(Point(x, 0))
+                    obstacles.add(Point(x, gridHeight - 1))
+                }
+                for (y in 0 until gridHeight) {
+                    obstacles.add(Point(0, y))
+                    obstacles.add(Point(gridWidth - 1, y))
+                }
+            }
+            1 -> { // MAZE 2 - TUNNEL: Corner walls with center wrap gaps + 2 horizontal parallel bars
+                // Top border with middle gap (X=8..11)
+                for (x in 0..7) obstacles.add(Point(x, 0))
+                for (x in 12 until gridWidth) obstacles.add(Point(x, 0))
+                // Bottom border with middle gap (X=8..11)
+                for (x in 0..7) obstacles.add(Point(x, gridHeight - 1))
+                for (x in 12 until gridWidth) obstacles.add(Point(x, gridHeight - 1))
+                // Left border with middle gap (Y=4..7)
+                for (y in 0..3) obstacles.add(Point(0, y))
+                for (y in 8 until gridHeight) obstacles.add(Point(0, y))
+                // Right border with middle gap (Y=4..7)
+                for (y in 0..3) obstacles.add(Point(gridWidth - 1, y))
+                for (y in 8 until gridHeight) obstacles.add(Point(gridWidth - 1, y))
+
+                // Two inner parallel horizontal bars
+                for (x in 6..13) {
+                    obstacles.add(Point(x, 3))
+                    obstacles.add(Point(x, 8))
+                }
+            }
+            2 -> { // MAZE 3 - MILL: Asymmetric rotating L-shaped walls with open edge wrapping
+                // Top-Left L
+                for (y in 2..5) obstacles.add(Point(5, y))
+                for (x in 5..8) obstacles.add(Point(x, 5))
+
+                // Top-Right L
+                for (y in 2..5) obstacles.add(Point(14, y))
+                for (x in 11..14) obstacles.add(Point(x, 2))
+
+                // Bottom-Left L
+                for (y in 6..9) obstacles.add(Point(5, y))
+                for (x in 5..8) obstacles.add(Point(x, 9))
+
+                // Bottom-Right L
+                for (y in 6..9) obstacles.add(Point(14, y))
+                for (x in 11..14) obstacles.add(Point(x, 6))
+            }
+            3 -> { // MAZE 4 - RAILS: Horizontal wall tracks across upper and lower sections with side wrap exits
+                for (x in 3..16) {
+                    obstacles.add(Point(x, 3))
+                    obstacles.add(Point(x, 8))
+                }
+            }
+            4 -> { // MAZE 5 - APARTMENT: Multi-room 4-chamber layout with doorways
+                // Vertical divider at X=10 with doorways at Y=2, Y=9
+                for (y in 0 until gridHeight) {
+                    if (y != 2 && y != 9) obstacles.add(Point(10, y))
+                }
+                // Horizontal divider at Y=6 with doorways at X=4, X=15
+                for (x in 0 until gridWidth) {
+                    if (x != 4 && x != 15) obstacles.add(Point(x, 6))
+                }
+            }
+        }
+    }
+
+    private fun spawnFood() {
+        var p: Point
+        do {
+            p = Point(Random.nextInt(gridWidth), Random.nextInt(gridHeight))
+        } while (snake.contains(p) || obstacles.contains(p) || (bonusItemActive && p == bonusItem))
+        food = p
+    }
+
+    private fun spawnBonusItem() {
+        var p: Point
+        do {
+            p = Point(Random.nextInt(gridWidth), Random.nextInt(gridHeight))
+        } while (snake.contains(p) || obstacles.contains(p) || p == food)
+        bonusItem = p
+        bonusItemActive = true
+        bonusTimer = maxBonusTimer
+    }
+
+    fun startGameLoop() {
+        stopGameLoop()
+        val delayMs = max(55, 300 - (currentLevel * 28))
+        gameLoopRunnable = object : Runnable {
+            override fun run() {
+                if (currentState == STATE_PLAYING) {
+                    updateGame()
+                    invalidate()
+                    handler.postDelayed(this, delayMs.toLong())
+                }
+            }
+        }
+        handler.post(gameLoopRunnable!!)
+    }
+
+    fun stopGameLoop() {
+        gameLoopRunnable?.let { handler.removeCallbacks(it) }
+        gameLoopRunnable = null
+    }
+
+    private fun updateGame() {
+        dirX = nextDirX
+        dirY = nextDirY
+
+        val head = snake.first
+        var newX = head.x + dirX
+        var newY = head.y + dirY
+
+        val activeMaze = if (currentMode == MODE_CAMPAIGN) (campaignStage - 1) else currentMazeIndex
+        val isClassic = (currentMode == MODE_CLASSIC)
+
+        // Wrap around logic for borderless edges
+        if (isClassic || activeMaze == 2 || activeMaze == 3 || activeMaze == 1 || activeMaze == 4) {
+            if (newX < 0) newX = gridWidth - 1
+            if (newX >= gridWidth) newX = 0
+            if (newY < 0) newY = gridHeight - 1
+            if (newY >= gridHeight) newY = 0
+        }
+
+        val newHead = Point(newX, newY)
+
+        // Collision Check: Maze Walls or Snake Self-Body
+        if (newX < 0 || newX >= gridWidth || newY < 0 || newY >= gridHeight ||
+            obstacles.contains(newHead) || snake.contains(newHead)) {
+            currentState = STATE_GAMEOVER
+            NokiaAudioSynth.gameOver()
+            Haptics.gameOver()
+            stopGameLoop()
+            onScoreSavedListener?.invoke(score, currentMode)
+            return
+        }
+
+        snake.addFirst(newHead)
+
+        // Timed Bonus Item Tick
+        if (bonusItemActive) {
+            bonusTimer--
+            if (bonusTimer <= 0) {
+                bonusItemActive = false
+            }
+        }
+
+        // Check Food Eaten
+        if (newHead == food) {
+            score += (currentLevel * 10)
+            stageFoodsEaten++
+            regularFoodsEatenTotal++
+            NokiaAudioSynth.eat()
+            Haptics.eat()
+
+            // Check Timed Bonus Spawn (every 5 food items)
+            if (regularFoodsEatenTotal % 5 == 0 && !bonusItemActive) {
+                spawnBonusItem()
+            }
+
+            // Check Campaign Stage Advancement (12 foods goal)
+            if (currentMode == MODE_CAMPAIGN && stageFoodsEaten >= CAMPAIGN_STAGE_GOAL) {
+                if (campaignStage < 5) {
+                    campaignStage++
+                    currentState = STATE_STAGE_CLEAR
+                    NokiaAudioSynth.stageClear()
+                    stopGameLoop()
+                    handler.postDelayed({
+                        resetGame()
+                        currentState = STATE_PLAYING
+                        startGameLoop()
+                    }, 1600)
+                } else {
+                    // Campaign Victory!
+                    score += 500
+                    currentState = STATE_GAMEOVER
+                    NokiaAudioSynth.stageClear()
+                    stopGameLoop()
+                    onScoreSavedListener?.invoke(score, currentMode)
+                }
+                return
+            }
+
+            spawnFood()
+        } else if (bonusItemActive && newHead == bonusItem) {
+            // Bonus Item Eaten!
+            score += (bonusTimer * currentLevel * 5)
+            bonusItemActive = false
+            NokiaAudioSynth.eatBonus()
+            Haptics.bonus()
+        } else {
+            snake.removeLast()
+        }
+    }
+
+    fun handleInput(cmd: String) {
+        NokiaAudioSynth.click()
+        Haptics.click()
+
+        when (currentState) {
+            STATE_MENU -> {
+                when (cmd) {
+                    "UP" -> menuIndex = (menuIndex - 1 + mainMenuItems.size) % mainMenuItems.size
+                    "DOWN" -> menuIndex = (menuIndex + 1) % mainMenuItems.size
+                    "SELECT", "OK", "PLAY" -> {
+                        when (menuIndex) {
+                            0 -> startNewGame()
+                            1 -> currentState = STATE_MODE_SELECT
+                            2 -> currentState = STATE_MAZE_SELECT
+                            3 -> currentState = STATE_LEVEL_SELECT
+                            4 -> currentState = STATE_HIGHSCORE
+                            5 -> {
+                                NokiaAudioSynth.muted = !NokiaAudioSynth.muted
+                                Toast.makeText(context, if (NokiaAudioSynth.muted) "Sound Muted" else "Sound Unmuted", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                }
+            }
+            STATE_MODE_SELECT -> {
+                when (cmd) {
+                    "UP" -> currentMode = (currentMode - 1 + modeNames.size) % modeNames.size
+                    "DOWN" -> currentMode = (currentMode + 1) % modeNames.size
+                    "SELECT", "OK", "RIGHT" -> currentState = STATE_MENU
+                }
+            }
+            STATE_MAZE_SELECT -> {
+                when (cmd) {
+                    "UP" -> currentMazeIndex = (currentMazeIndex - 1 + mazeNames.size) % mazeNames.size
+                    "DOWN" -> currentMazeIndex = (currentMazeIndex + 1) % mazeNames.size
+                    "SELECT", "OK", "RIGHT" -> currentState = STATE_MENU
+                }
+            }
+            STATE_LEVEL_SELECT -> {
+                when (cmd) {
+                    "UP" -> currentLevel = if (currentLevel > 1) currentLevel - 1 else 8
+                    "DOWN" -> currentLevel = if (currentLevel < 8) currentLevel + 1 else 1
+                    "SELECT", "OK", "RIGHT" -> currentState = STATE_MENU
+                }
+            }
+            STATE_HIGHSCORE -> {
+                if (cmd == "SELECT" || cmd == "OK" || cmd == "RIGHT") {
+                    currentState = STATE_MENU
+                }
+            }
+            STATE_PLAYING -> {
+                when (cmd) {
+                    "UP" -> if (dirY != 1) { nextDirX = 0; nextDirY = -1; NokiaAudioSynth.turn() }
+                    "DOWN" -> if (dirY != -1) { nextDirX = 0; nextDirY = 1; NokiaAudioSynth.turn() }
+                    "LEFT" -> if (dirX != 1) { nextDirX = -1; nextDirY = 0; NokiaAudioSynth.turn() }
+                    "RIGHT" -> if (dirX != -1) { nextDirX = 1; nextDirY = 0; NokiaAudioSynth.turn() }
+                    "SELECT", "OK", "PAUSE" -> {
+                        currentState = STATE_PAUSED
+                        pauseMenuIndex = 0
+                        stopGameLoop()
+                    }
+                }
+            }
+            STATE_PAUSED -> {
+                when (cmd) {
+                    "UP" -> pauseMenuIndex = (pauseMenuIndex - 1 + pauseMenuItems.size) % pauseMenuItems.size
+                    "DOWN" -> pauseMenuIndex = (pauseMenuIndex + 1) % pauseMenuItems.size
+                    "SELECT", "OK" -> {
+                        when (pauseMenuIndex) {
+                            0 -> { // Resume
+                                currentState = STATE_PLAYING
+                                startGameLoop()
+                            }
+                            1 -> startNewGame() // Restart
+                            2 -> currentState = STATE_MENU // Quit
+                        }
+                    }
+                }
+            }
+            STATE_GAMEOVER -> {
+                if (cmd == "SELECT" || cmd == "OK" || cmd == "UP" || cmd == "DOWN") {
+                    startNewGame()
+                } else if (cmd == "RIGHT") {
+                    currentState = STATE_MENU
+                }
+            }
+            STATE_STAGE_CLEAR -> {}
+        }
+        invalidate()
+    }
+
+    @SuppressLint("DrawAllocation")
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+
+        val w = width.toFloat()
+        val h = height.toFloat()
+
+        // 1. Backlit Yellow-Green Nokia LCD Screen Background
+        canvas.drawRect(0f, 0f, w, h, lcdBgPaint)
+
+        // Subtle LCD Pixel Grid Overlay Lines
+        val marginX = w * 0.04f
+        val marginY = h * 0.04f
+        val gameAreaWidth = w - marginX * 2
+        val gameAreaHeight = h - marginY * 2.2f
+
+        val cellW = gameAreaWidth / gridWidth
+        val cellH = gameAreaHeight / gridHeight
+
+        // Render pixel grid lines lightly
+        for (x in 0..gridWidth) {
+            val gx = marginX + x * cellW
+            canvas.drawLine(gx, marginY, gx, marginY + gameAreaHeight, gridPaint)
+        }
+        for (y in 0..gridHeight) {
+            val gy = marginY + y * cellH
+            canvas.drawLine(marginX, gy, marginX + gameAreaWidth, gy, gridPaint)
+        }
+
+        when (currentState) {
+            STATE_MENU -> {
+                textPaint.textSize = h * 0.12f
+                val soundStatus = if (NokiaAudioSynth.muted) "OFF" else "ON"
+                canvas.drawText("Snake Xenzia L$currentLevel", marginX, marginY + h * 0.12f, textPaint)
+
+                textPaint.textSize = h * 0.09f
+                val startY = marginY + h * 0.28f
+                val lineH = h * 0.115f
+
+                for (i in mainMenuItems.indices) {
+                    val y = startY + i * lineH
+                    val label = when (i) {
+                        1 -> "Mode: ${modeNames[currentMode]}"
+                        2 -> "Maze: ${mazeNames[currentMazeIndex]}"
+                        3 -> "Speed: Level $currentLevel"
+                        5 -> "Sound: $soundStatus"
+                        else -> mainMenuItems[i]
+                    }
+                    if (i == menuIndex) {
+                        tempRect.set(marginX, y - lineH * 0.72f, marginX + gameAreaWidth, y + lineH * 0.28f)
+                        canvas.drawRoundRect(tempRect, cellW * 0.3f, cellH * 0.3f, pixelPaint)
+                        highlightTextPaint.textSize = h * 0.09f
+                        canvas.drawText(label, marginX + w * 0.03f, y, highlightTextPaint)
+                    } else {
+                        canvas.drawText(label, marginX + w * 0.03f, y, textPaint)
+                    }
+                }
+
+                // Softkeys
+                textPaint.textSize = h * 0.095f
+                canvas.drawText("Select", marginX, h - marginY * 0.4f, textPaint)
+            }
+            STATE_MODE_SELECT -> {
+                textPaint.textSize = h * 0.12f
+                canvas.drawText("Select Mode:", marginX, marginY + h * 0.18f, textPaint)
+
+                val startY = marginY + h * 0.38f
+                val lineH = h * 0.14f
+                for (i in modeNames.indices) {
+                    val y = startY + i * lineH
+                    if (i == currentMode) {
+                        tempRect.set(marginX, y - lineH * 0.75f, marginX + gameAreaWidth, y + lineH * 0.25f)
+                        canvas.drawRoundRect(tempRect, cellW * 0.3f, cellH * 0.3f, pixelPaint)
+                        highlightTextPaint.textSize = h * 0.11f
+                        canvas.drawText(modeNames[i], marginX + w * 0.03f, y, highlightTextPaint)
+                    } else {
+                        canvas.drawText(modeNames[i], marginX + w * 0.03f, y, textPaint)
+                    }
+                }
+                textPaint.textSize = h * 0.095f
+                canvas.drawText("Select", marginX, h - marginY * 0.4f, textPaint)
+            }
+            STATE_MAZE_SELECT -> {
+                textPaint.textSize = h * 0.12f
+                canvas.drawText("Select Maze:", marginX, marginY + h * 0.15f, textPaint)
+
+                val startY = marginY + h * 0.3f
+                val lineH = h * 0.12f
+                for (i in mazeNames.indices) {
+                    val y = startY + i * lineH
+                    if (i == currentMazeIndex) {
+                        tempRect.set(marginX, y - lineH * 0.75f, marginX + gameAreaWidth, y + lineH * 0.25f)
+                        canvas.drawRoundRect(tempRect, cellW * 0.3f, cellH * 0.3f, pixelPaint)
+                        highlightTextPaint.textSize = h * 0.1f
+                        canvas.drawText(mazeNames[i], marginX + w * 0.03f, y, highlightTextPaint)
+                    } else {
+                        canvas.drawText(mazeNames[i], marginX + w * 0.03f, y, textPaint)
+                    }
+                }
+                textPaint.textSize = h * 0.095f
+                canvas.drawText("Select", marginX, h - marginY * 0.4f, textPaint)
+            }
+            STATE_LEVEL_SELECT -> {
+                textPaint.textSize = h * 0.12f
+                canvas.drawText("Select Speed:", marginX, marginY + h * 0.2f, textPaint)
+                textPaint.textSize = h * 0.22f
+                canvas.drawText("Level $currentLevel", marginX + w * 0.18f, marginY + h * 0.55f, textPaint)
+
+                textPaint.textSize = h * 0.095f
+                canvas.drawText("Select", marginX, h - marginY * 0.4f, textPaint)
+            }
+            STATE_HIGHSCORE -> {
+                textPaint.textSize = h * 0.13f
+                canvas.drawText("Top Scores", marginX, marginY + h * 0.2f, textPaint)
+
+                val prefs = context.getSharedPreferences("nokia_snake", Context.MODE_PRIVATE)
+                val cBest = prefs.getInt("best_0", 0)
+                val mBest = prefs.getInt("best_1", 0)
+                val cmpBest = prefs.getInt("best_2", 0)
+
+                textPaint.textSize = h * 0.095f
+                canvas.drawText("Classic:  $cBest Pts", marginX, marginY + h * 0.42f, textPaint)
+                canvas.drawText("Modern:   $mBest Pts", marginX, marginY + h * 0.58f, textPaint)
+                canvas.drawText("Campaign: $cmpBest Pts", marginX, marginY + h * 0.74f, textPaint)
+
+                canvas.drawText("Back", marginX, h - marginY * 0.4f, textPaint)
+            }
+            STATE_PLAYING, STATE_PAUSED, STATE_GAMEOVER, STATE_STAGE_CLEAR -> {
+                // Outer Border Frame
+                tempRect.set(marginX, marginY, marginX + gameAreaWidth, marginY + gameAreaHeight)
+                canvas.drawRoundRect(tempRect, cellW * 0.4f, cellH * 0.4f, pixelStrokePaint)
+
+                // Render Maze Obstacle Walls (Soft rounded dot-matrix bricks)
+                for (ob in obstacles) {
+                    val left = marginX + ob.x * cellW + cellW * 0.04f
+                    val top = marginY + ob.y * cellH + cellH * 0.04f
+                    val right = left + cellW * 0.92f
+                    val bottom = top + cellH * 0.92f
+                    tempRect.set(left, top, right, bottom)
+                    canvas.drawRoundRect(tempRect, cellW * 0.25f, cellH * 0.25f, pixelPaint)
+                }
+
+                // ===== SOFT ORGANIC WAVY SNAKE BODY RENDERING =====
+                val snakeList = snake.toList()
+                for (i in 0 until snakeList.size) {
+                    val current = snakeList[i]
+                    val left = marginX + current.x * cellW + cellW * 0.05f
+                    val top = marginY + current.y * cellH + cellH * 0.05f
+                    val right = left + cellW * 0.9f
+                    val bottom = top + cellH * 0.9f
+
+                    if (i == 0) {
+                        // Soft Snake Head
+                        tempRect.set(left, top, right, bottom)
+                        canvas.drawRoundRect(tempRect, cellW * 0.48f, cellH * 0.48f, pixelPaint)
+                        // Soft Head Eye Detail
+                        canvas.drawCircle((left + right) / 2, (top + bottom) / 2, cellW * 0.18f, lcdBgPaint)
+                    } else {
+                        // Soft Snake Body Segment
+                        tempRect.set(left, top, right, bottom)
+                        canvas.drawRoundRect(tempRect, cellW * 0.42f, cellH * 0.42f, pixelPaint)
+
+                        // Draw smooth organic connection ribbon to previous segment
+                        val prev = snakeList[i - 1]
+                        val midX1 = marginX + (current.x + prev.x) * 0.5f * cellW + cellW * 0.05f
+                        val midY1 = marginY + (current.y + prev.y) * 0.5f * cellH + cellH * 0.05f
+                        tempRect.set(
+                            min(left, midX1), min(top, midY1),
+                            max(right, midX1 + cellW * 0.9f), max(bottom, midY1 + cellH * 0.9f)
+                        )
+                        canvas.drawRoundRect(tempRect, cellW * 0.38f, cellH * 0.38f, pixelPaint)
+                    }
+                }
+
+                // Render Regular Food (Soft Apple Dot)
+                val foodL = marginX + food.x * cellW + cellW * 0.12f
+                val foodT = marginY + food.y * cellH + cellH * 0.12f
+                val foodR = foodL + cellW * 0.76f
+                val foodB = foodT + cellH * 0.76f
+                tempRect.set(foodL, foodT, foodR, foodB)
+                canvas.drawRoundRect(tempRect, cellW * 0.38f, cellH * 0.38f, pixelPaint)
+
+                // Render Timed Bonus Item (Soft Diamond / Frog Sprite)
+                if (bonusItemActive) {
+                    val bL = marginX + bonusItem.x * cellW + cellW * 0.08f
+                    val bT = marginY + bonusItem.y * cellH + cellH * 0.08f
+                    val bR = bL + cellW * 0.84f
+                    val bB = bT + cellH * 0.84f
+                    tempRect.set(bL, bT, bR, bB)
+                    canvas.drawRoundRect(tempRect, cellW * 0.5f, cellH * 0.5f, pixelPaint)
+                }
+
+                // ===== TOP HUD BAR =====
+                // Padded Score (e.g., 0000)
+                val scoreStr = String.format(Locale.US, "%04d", score)
+                textPaint.textSize = h * 0.13f
+                canvas.drawText(scoreStr, marginX, h - marginY * 0.3f, textPaint)
+
+                // Campaign Mode Progress Bar
+                if (currentMode == MODE_CAMPAIGN) {
+                    val barW = gameAreaWidth * 0.35f
+                    val barL = w - marginX - barW
+                    val barT = h - marginY * 0.85f
+                    val barH = h * 0.08f
+
+                    tempRect.set(barL, barT, barL + barW, barT + barH)
+                    canvas.drawRoundRect(tempRect, 4f, 4f, pixelStrokePaint)
+                    val progressRatio = stageFoodsEaten.toFloat() / CAMPAIGN_STAGE_GOAL
+                    tempRect.set(barL, barT, barL + barW * progressRatio, barT + barH)
+                    canvas.drawRoundRect(tempRect, 4f, 4f, pixelPaint)
+
+                    textPaint.textSize = h * 0.085f
+                    canvas.drawText("S$campaignStage: $stageFoodsEaten/$CAMPAIGN_STAGE_GOAL", barL - w * 0.26f, h - marginY * 0.3f, textPaint)
+                }
+
+                // Timed Bonus Item Countdown Bar (Matching Screenshot 2 [===---])
+                if (bonusItemActive) {
+                    val bBarW = gameAreaWidth * 0.28f
+                    val bBarL = marginX + gameAreaWidth * 0.36f
+                    val bBarT = h - marginY * 0.85f
+                    val bBarH = h * 0.08f
+
+                    tempRect.set(bBarL, bBarT, bBarL + bBarW, bBarT + bBarH)
+                    canvas.drawRoundRect(tempRect, 4f, 4f, pixelStrokePaint)
+                    val bonusRatio = bonusTimer.toFloat() / maxBonusTimer
+                    tempRect.set(bBarL, bBarT, bBarL + bBarW * bonusRatio, bBarT + bBarH)
+                    canvas.drawRoundRect(tempRect, 4f, 4f, pixelPaint)
+
+                    textPaint.textSize = h * 0.1f
+                    canvas.drawText("★", bBarL - w * 0.05f, h - marginY * 0.3f, textPaint)
+                }
+
+                // Stage Clear Overlay
+                if (currentState == STATE_STAGE_CLEAR) {
+                    val boxW = gameAreaWidth * 0.85f
+                    val boxH = gameAreaHeight * 0.55f
+                    val boxL = marginX + (gameAreaWidth - boxW) / 2
+                    val boxT = marginY + (gameAreaHeight - boxH) / 2
+                    tempRect.set(boxL, boxT, boxL + boxW, boxT + boxH)
+                    canvas.drawRoundRect(tempRect, 16f, 16f, lcdBgPaint)
+                    canvas.drawRoundRect(tempRect, 16f, 16f, pixelStrokePaint)
+
+                    textPaint.textSize = h * 0.12f
+                    canvas.drawText("STAGE $campaignStage CLEAR!", boxL + boxW * 0.08f, boxT + boxH * 0.55f, textPaint)
+                }
+
+                // Pause Menu Overlay
+                if (currentState == STATE_PAUSED) {
+                    val boxW = gameAreaWidth * 0.85f
+                    val boxH = gameAreaHeight * 0.7f
+                    val boxL = marginX + (gameAreaWidth - boxW) / 2
+                    val boxT = marginY + (gameAreaHeight - boxH) / 2
+                    tempRect.set(boxL, boxT, boxL + boxW, boxT + boxH)
+                    canvas.drawRoundRect(tempRect, 16f, 16f, lcdBgPaint)
+                    canvas.drawRoundRect(tempRect, 16f, 16f, pixelStrokePaint)
+
+                    textPaint.textSize = h * 0.11f
+                    canvas.drawText("— PAUSED —", boxL + boxW * 0.2f, boxT + boxH * 0.22f, textPaint)
+
+                    val startY = boxT + boxH * 0.42f
+                    val lineH = boxH * 0.22f
+                    for (i in pauseMenuItems.indices) {
+                        val y = startY + i * lineH
+                        if (i == pauseMenuIndex) {
+                            tempRect.set(boxL + boxW * 0.05f, y - lineH * 0.7f, boxL + boxW * 0.95f, y + lineH * 0.25f)
+                            canvas.drawRoundRect(tempRect, 8f, 8f, pixelPaint)
+                            highlightTextPaint.textSize = h * 0.095f
+                            canvas.drawText(pauseMenuItems[i], boxL + boxW * 0.1f, y, highlightTextPaint)
+                        } else {
+                            textPaint.textSize = h * 0.095f
+                            canvas.drawText(pauseMenuItems[i], boxL + boxW * 0.1f, y, textPaint)
+                        }
+                    }
+                }
+
+                // Game Over Overlay
+                if (currentState == STATE_GAMEOVER) {
+                    val boxW = gameAreaWidth * 0.85f
+                    val boxH = gameAreaHeight * 0.65f
+                    val boxL = marginX + (gameAreaWidth - boxW) / 2
+                    val boxT = marginY + (gameAreaHeight - boxH) / 2
+                    tempRect.set(boxL, boxT, boxL + boxW, boxT + boxH)
+                    canvas.drawRoundRect(tempRect, 16f, 16f, lcdBgPaint)
+                    canvas.drawRoundRect(tempRect, 16f, 16f, pixelStrokePaint)
+
+                    textPaint.textSize = h * 0.12f
+                    canvas.drawText("Game Over!", boxL + boxW * 0.15f, boxT + boxH * 0.38f, textPaint)
+                    textPaint.textSize = h * 0.095f
+                    canvas.drawText("Score: $score", boxL + boxW * 0.2f, boxT + boxH * 0.7f, textPaint)
+
+                    textPaint.textSize = h * 0.09f
+                    canvas.drawText("Restart", marginX, h - marginY * 0.3f, textPaint)
+                    canvas.drawText("Menu", w - marginX - textPaint.measureText("Menu"), h - marginY * 0.3f, textPaint)
+                }
+            }
+        }
+    }
+}
+
+// ===== Main Activity =====
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var lcdView: NokiaLcdView
+    private var touchStartX = 0f
+    private var touchStartY = 0f
+    private val minSwipeDist = 30f
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
-    private fun pill(
-        bgColor: Int = 0xD90E1428.toInt(),
-        strokeColor: Int = 0x33FFFFFF.toInt(),
-        r: Int = 24
-    ) = GradientDrawable().apply {
-        setColor(bgColor)
-        cornerRadius = dp(r).toFloat()
-        if (strokeColor != 0) setStroke(dp(1), strokeColor)
-    }
-
-    private fun label(text: String, size: Float, bold: Boolean = true, color: Int = Color.WHITE) =
-        TextView(this).apply {
-            this.text = text; textSize = size; setTextColor(color)
-            if (bold) setTypeface(typeface, Typeface.BOLD)
-        }
-
-    private fun openUrl(url: String) {
-        try {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-            startActivity(intent)
-        } catch (_: Exception) {}
-    }
-
-    // ===== Post Immediate Welcome Notification on App Launch =====
     private fun sendImmediateWelcomeNotification() {
         try {
             val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
@@ -223,10 +1007,10 @@ class MainActivity : AppCompatActivity(), GameListener {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val channel = android.app.NotificationChannel(
                     channelId,
-                    "3D Snake Reminders",
+                    "Nokia Snake Reminders",
                     android.app.NotificationManager.IMPORTANCE_DEFAULT
                 ).apply {
-                    description = "3D Snake Game Reminders and Updates"
+                    description = "Nokia Snake Xenzia 1997 Game Reminders"
                 }
                 notificationManager.createNotificationChannel(channel)
             }
@@ -241,8 +1025,8 @@ class MainActivity : AppCompatActivity(), GameListener {
 
             val builder = NotificationCompat.Builder(this, channelId)
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
-                .setContentTitle("🐍 3D Snake Master Active!")
-                .setContentText("100 Levels • Ultra 3D Slither ready to play!")
+                .setContentTitle("🐍 Snake Xenzia 1997 Replica!")
+                .setContentText("Authentic Nokia childhood game ready to play!")
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                 .setContentIntent(pendingIntent)
                 .setAutoCancel(true)
@@ -259,26 +1043,9 @@ class MainActivity : AppCompatActivity(), GameListener {
                 }
             }
             sendImmediateWelcomeNotification()
-
-            val intent = Intent(this, NotificationReceiver::class.java)
-            val pendingIntent = android.app.PendingIntent.getBroadcast(
-                this, 1001, intent,
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE else android.app.PendingIntent.FLAG_UPDATE_CURRENT
-            )
-            val alarmManager = getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager
-            val intervalMs = 30 * 60 * 1000L // 30 minutes
-            val triggerTime = System.currentTimeMillis() + intervalMs
-
-            alarmManager.setRepeating(
-                android.app.AlarmManager.RTC_WAKEUP,
-                triggerTime,
-                intervalMs,
-                pendingIntent
-            )
         } catch (_: Exception) {}
     }
 
-    // ===== Google Play In-App Automatic Update Checker =====
     private fun checkForInAppUpdates() {
         try {
             val appUpdateManager = AppUpdateManagerFactory.create(this)
@@ -299,7 +1066,13 @@ class MainActivity : AppCompatActivity(), GameListener {
         } catch (_: Exception) {}
     }
 
-    // ===== Direct OTA In-App APK Update Checker (Without Play Store) =====
+    private fun openUrl(url: String) {
+        try {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            startActivity(intent)
+        } catch (_: Exception) {}
+    }
+
     private fun checkDirectApkUpdate() {
         Executors.newSingleThreadExecutor().execute {
             val ts = System.currentTimeMillis()
@@ -317,15 +1090,15 @@ class MainActivity : AppCompatActivity(), GameListener {
                     if (connection.responseCode == 200) {
                         val jsonStr = connection.inputStream.bufferedReader().use { it.readText() }
                         val json = JSONObject(jsonStr)
-                        val latestCode = json.optInt("latestVersionCode", 2)
-                        val apkUrl = json.optString("apkUrl", "https://github.com/muzamilmeerdev/my3dsnake/releases/latest")
-                        val notes = json.optString("releaseNotes", "🔥 New 3D Levels & Enhancements Available!")
+                        val latestCode = json.optInt("latestVersionCode", 8)
+                        val apkUrl = json.optString("apkUrl", "https://raw.githubusercontent.com/muzamilmeerdev/my3dsnake/main/3DSnake.apk")
+                        val notes = json.optString("releaseNotes", "🐍 Nokia Snake Xenzia 1997 Remake Available!")
 
                         @Suppress("DEPRECATION")
                         val currentCode = packageManager.getPackageInfo(packageName, 0).versionCode
                         if (latestCode > currentCode) {
                             runOnUiThread {
-                                showDirectUpdateDialog(apkUrl, notes)
+                                showUpdateDialog(apkUrl, notes)
                             }
                             break
                         }
@@ -335,63 +1108,116 @@ class MainActivity : AppCompatActivity(), GameListener {
         }
     }
 
-    private fun showDirectUpdateDialog(apkUrl: String, notes: String) {
-        val dialogContainer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            background = pill(0xFA0A0F1E.toInt(), 0xFF38F2A0.toInt(), r = 32)
-            setPadding(dp(28), dp(28), dp(28), dp(24))
-
-            val icon = label("🚀✨", 42f).apply { gravity = Gravity.CENTER }
-            val title = label("NEW UPDATE AVAILABLE!", 19f, bold = true, color = green).apply {
+    private fun showUpdateDialog(apkUrl: String, notes: String) {
+        try {
+            val dialogContainer = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
-                setShadowLayer(10f, 0f, 0f, green)
-            }
-            val msg = label(notes, 13f, bold = false, color = Color.WHITE).apply {
-                gravity = Gravity.CENTER
-                setPadding(0, dp(10), 0, dp(20))
-            }
-
-            val btnUpdate = Button(context).apply {
-                text = "▶  UPDATE NOW"
-                isAllCaps = false
-                textSize = 15f
-                setTextColor(0xFF04281A.toInt())
-                setTypeface(typeface, Typeface.BOLD)
-                background = pill(green, 0xFF55FFBA.toInt(), r = 26)
-                setPadding(dp(28), dp(12), dp(28), dp(12))
-                setOnClickListener {
-                    openUrl(apkUrl)
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#15181C"))
+                    cornerRadius = dp(24).toFloat()
+                    setStroke(dp(2), Color.parseColor("#9EAD26"))
                 }
+                setPadding(dp(24), dp(24), dp(24), dp(20))
+
+                val icon = TextView(context).apply {
+                    text = "🐍✨"
+                    textSize = 42f
+                    gravity = Gravity.CENTER
+                }
+                val title = TextView(context).apply {
+                    text = "NEW UPDATE AVAILABLE!"
+                    textSize = 18f
+                    setTextColor(Color.parseColor("#9EAD26"))
+                    setTypeface(typeface, Typeface.BOLD)
+                    gravity = Gravity.CENTER
+                }
+                val msg = TextView(context).apply {
+                    text = notes
+                    textSize = 13f
+                    setTextColor(Color.WHITE)
+                    gravity = Gravity.CENTER
+                    setPadding(0, dp(10), 0, dp(20))
+                }
+
+                val btnUpdate = Button(context).apply {
+                    text = "▶  UPDATE NOW"
+                    isAllCaps = false
+                    textSize = 15f
+                    setTextColor(Color.parseColor("#121418"))
+                    setTypeface(typeface, Typeface.BOLD)
+                    background = GradientDrawable().apply {
+                        setColor(Color.parseColor("#9EAD26"))
+                        cornerRadius = dp(20).toFloat()
+                    }
+                    setPadding(dp(24), dp(10), dp(24), dp(10))
+                    setOnClickListener {
+                        openUrl(apkUrl)
+                    }
+                }
+
+                addView(icon)
+                addView(title)
+                addView(msg)
+                addView(btnUpdate, LinearLayout.LayoutParams(-2, -2))
             }
 
-            addView(icon)
-            addView(title)
-            addView(msg)
-            addView(btnUpdate, LinearLayout.LayoutParams(-2, -2))
-        }
-
-        val updateOverlay = FrameLayout(this).apply {
-            setBackgroundColor(0xCC000000.toInt())
-            addView(dialogContainer, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER).apply {
-                leftMargin = dp(24); rightMargin = dp(24)
-            })
-        }
-        val root = findViewById<ViewGroup>(android.R.id.content)
-        root.addView(updateOverlay, FrameLayout.LayoutParams(-1, -1))
+            val updateOverlay = FrameLayout(this).apply {
+                setBackgroundColor(0xDD000000.toInt())
+                addView(dialogContainer, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER).apply {
+                    leftMargin = dp(24); rightMargin = dp(24)
+                })
+            }
+            val root = findViewById<ViewGroup>(android.R.id.content)
+            root.addView(updateOverlay, FrameLayout.LayoutParams(-1, -1))
+        } catch (_: Exception) {}
     }
 
-    @SuppressLint("ClickableViewAccessibility")
+    // ===== Keyboard Control Interceptor (WASD / Arrow Keys / Numpad / ESC) =====
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (::lcdView.isInitialized) {
+            when (keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_W, KeyEvent.KEYCODE_NUMPAD_8 -> {
+                    lcdView.handleInput("UP")
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_NUMPAD_2 -> {
+                    lcdView.handleInput("DOWN")
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_NUMPAD_4 -> {
+                    lcdView.handleInput("LEFT")
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_D, KeyEvent.KEYCODE_NUMPAD_6 -> {
+                    lcdView.handleInput("RIGHT")
+                    return true
+                }
+                KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_NUMPAD_5, KeyEvent.KEYCODE_SPACE -> {
+                    lcdView.handleInput("SELECT")
+                    return true
+                }
+                KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_P -> {
+                    if (lcdView.currentState == NokiaLcdView.STATE_PLAYING) {
+                        lcdView.handleInput("PAUSE")
+                        return true
+                    }
+                }
+            }
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    @SuppressLint("ClickableViewAccessibility", "SetTextImeOptions")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Initialize Android Vibration, Notifications & In-App Update Checkers
         Haptics.init(this)
         schedule30MinNotification()
         checkForInAppUpdates()
         checkDirectApkUpdate()
 
-        // ===== Full Screen Immersion & Notch Extension =====
+        // Full Screen Immersion
         supportActionBar?.hide()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
@@ -407,1215 +1233,315 @@ class MainActivity : AppCompatActivity(), GameListener {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
 
-        val prefs = getSharedPreferences("snake3d", MODE_PRIVATE)
-        savedLevel = max(1, min(prefs.getInt("savedLevel", 1), 100))
-        currentDifficulty = prefs.getInt("difficulty", 1)
-
-        renderer = GameRenderer(this, prefs.getInt("best", 0), savedLevel, currentDifficulty)
-
-        val root = FrameLayout(this)
-        glView = GLSurfaceView(this).apply {
-            setEGLContextClientVersion(2)
-            setEGLConfigChooser(8, 8, 8, 8, 16, 0)
-            setRenderer(renderer)
-            renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+        // Main Outer Container (Royal Blue Outer Handset Handles)
+        val rootLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(Color.parseColor("#0E1218"))
+            setPadding(dp(12), dp(16), dp(12), dp(16))
         }
-        root.addView(glView, FrameLayout.LayoutParams(-1, -1))
 
-        // ----- Smooth Continuous Multi-Swipe Controls -----
-        var sx = 0f; var sy = 0f
-        var tracking = false
-        val minSwipeDist = dp(20)
+        // Nokia 1100 Authentic Handset Body (Blue Outer Wings + Silver Center Plate)
+        val phoneBody = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#E1E4E8")) // Silver Inner Keypad Plate
+                cornerRadius = dp(38).toFloat()
+                setStroke(dp(6), Color.parseColor("#1C4478")) // Royal Blue Outer Contour
+            }
+            setPadding(dp(18), dp(20), dp(18), dp(20))
+        }
 
-        glView.setOnTouchListener { _, e ->
-            when (e.action) {
+        // Header Section (Branding & Utility Badges)
+        val headerLayout = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(12)
+            }
+        }
+
+        val tvBrand = TextView(this).apply {
+            text = "SNAKE XENZIA"
+            textSize = 23f
+            setTextColor(Color.parseColor("#12161C"))
+            setTypeface(Typeface.DEFAULT_BOLD)
+            gravity = Gravity.CENTER
+        }
+        headerLayout.addView(tvBrand, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+
+        // No Ads Badge
+        val btnNoAds = TextView(this).apply {
+            text = "🚫 Ads"
+            textSize = 10f
+            setTextColor(Color.WHITE)
+            setTypeface(Typeface.DEFAULT_BOLD)
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#D32F2F"))
+                cornerRadius = dp(10).toFloat()
+            }
+            setPadding(dp(6), dp(3), dp(6), dp(3))
+            setOnClickListener {
+                NokiaAudioSynth.click()
+                Toast.makeText(this@MainActivity, "Ad-Free Retro 1997 Experience Enabled!", Toast.LENGTH_SHORT).show()
+            }
+        }
+        headerLayout.addView(btnNoAds, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.END or Gravity.CENTER_VERTICAL))
+
+        // Side Control Icons Row (Red Speaker & Green Stats - Matching Screenshots)
+        val iconsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(8)
+            }
+        }
+
+        val btnAudioToggle = TextView(this).apply {
+            text = "🔊"
+            textSize = 20f
+            setOnClickListener {
+                NokiaAudioSynth.muted = !NokiaAudioSynth.muted
+                text = if (NokiaAudioSynth.muted) "🔇" else "🔊"
+                Haptics.click()
+            }
+        }
+
+        val btnStatsToggle = TextView(this).apply {
+            text = "📊"
+            textSize = 20f
+            setOnClickListener {
+                NokiaAudioSynth.click()
+                Haptics.click()
+                lcdView.handleInput("SELECT")
+            }
+        }
+
+        iconsRow.addView(btnAudioToggle, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { gravity = Gravity.START })
+        iconsRow.addView(btnStatsToggle, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { gravity = Gravity.END })
+
+        // Nokia LCD Screen Container
+        val lcdContainer = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(310), dp(220)).apply {
+                bottomMargin = dp(16)
+            }
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#1B230C")) // Bezel Border
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(4), Color.parseColor("#444F35"))
+            }
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+        }
+
+        lcdView = NokiaLcdView(this).apply {
+            onScoreSavedListener = { score, mode ->
+                val prefs = getSharedPreferences("nokia_snake", MODE_PRIVATE)
+                val currentBest = prefs.getInt("best_$mode", 0)
+                if (score > currentBest) {
+                    prefs.edit().putInt("best_$mode", score).apply()
+                }
+            }
+        }
+        lcdContainer.addView(lcdView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+        // LCD Touch/Swipe listener
+        lcdView.setOnTouchListener { _, event ->
+            when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
-                    sx = e.x; sy = e.y; tracking = true
+                    touchStartX = event.x
+                    touchStartY = event.y
                 }
-                MotionEvent.ACTION_MOVE -> {
-                    if (tracking) {
-                        val ddx = e.x - sx; val ddy = e.y - sy
-                        if (max(abs(ddx), abs(ddy)) > minSwipeDist) {
-                            val c = if (abs(ddx) > abs(ddy)) (if (ddx > 0) 'r' else 'l') else (if (ddy > 0) 'd' else 'u')
-                            glView.queueEvent { renderer.press(c) }
-                            sx = e.x; sy = e.y
+                MotionEvent.ACTION_UP -> {
+                    val dx = event.x - touchStartX
+                    val dy = event.y - touchStartY
+                    if (abs(dx) > minSwipeDist || abs(dy) > minSwipeDist) {
+                        if (abs(dx) > abs(dy)) {
+                            if (dx > 0) lcdView.handleInput("RIGHT") else lcdView.handleInput("LEFT")
+                        } else {
+                            if (dy > 0) lcdView.handleInput("DOWN") else lcdView.handleInput("UP")
                         }
+                    } else {
+                        // Tap = Select / Play
+                        lcdView.handleInput("SELECT")
                     }
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    tracking = false
                 }
             }
             true
         }
 
-        // ----- Modern Glassmorphic HUD (Top Bar) -----
-        tvScore = label("🎯 0", 15f)
-        tvBest = label("🏆 ${prefs.getInt("best", 0)}", 15f)
-        tvLevel = label("⚡ LV $savedLevel/100", 13f)
-
-        bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            max = 100; progress = 0
-            progressTintList = ColorStateList.valueOf(green)
-        }
-
-        val centerBar = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-            background = pill(0xE60E1428.toInt(), 0x4438F2A0.toInt(), r = 16)
-            setPadding(dp(14), dp(6), dp(14), dp(6))
-            addView(tvLevel)
-            addView(bar, LinearLayout.LayoutParams(dp(110), dp(7)).apply { topMargin = dp(2) })
-        }
-
-        fun box(v: View) = LinearLayout(this).apply {
-            background = pill(0xE60E1428.toInt(), 0x33FFFFFF.toInt(), r = 16)
-            setPadding(dp(14), dp(8), dp(14), dp(8))
-            addView(v)
-        }
-
-        val hud = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16), dp(54), dp(16), 0)
-            addView(LinearLayout(context).apply { gravity = Gravity.START; addView(box(tvScore)) },
-                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            addView(centerBar)
-            addView(LinearLayout(context).apply { gravity = Gravity.END; addView(box(tvBest)) },
-                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        }
-        root.addView(hud, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
-
-        tvFx = label("", 14f).apply { gravity = Gravity.CENTER; alpha = 1f }
-        root.addView(tvFx, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply { topMargin = dp(106) })
-
-        tvToast = label("", 22f, color = green).apply { gravity = Gravity.CENTER; alpha = 0f }
-        root.addView(tvToast, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply { topMargin = dp(148) })
-
-        tvBanner = label("", 44f, color = green).apply { gravity = Gravity.CENTER; alpha = 0f }
-        tvBannerSub = label("", 17f).apply { gravity = Gravity.CENTER; alpha = 0f }
-        root.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-            addView(tvBanner); addView(tvBannerSub)
-        }, FrameLayout.LayoutParams(-1, -1))
-
-        // ----- Bottom Floating Bar -----
-        fun smallBtn(text: String, onClick: () -> Unit) = Button(this).apply {
-            this.text = text; setTextColor(Color.WHITE); isAllCaps = false
-            textSize = 12f
-            background = pill(0xE60E1428.toInt(), 0x33FFFFFF.toInt(), r = 20)
-            setPadding(dp(12), dp(6), dp(12), dp(6))
-            setOnClickListener { Sfx.click(); onClick() }
-        }
-
-        val btnMenu = smallBtn("⚙️ Menu") {}
-        val btnCam = smallBtn("📷 View") { glView.queueEvent { renderer.toggleCam() } }
-        val btnMute = smallBtn("🔊 SFX") {}
-        btnMute.setOnClickListener {
-            Sfx.muted = !Sfx.muted
-            btnMute.text = if (Sfx.muted) "🔇 SFX" else "🔊 SFX"
-            Sfx.click()
-        }
-        val bottomBar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(16), 0, dp(16), dp(20))
-            addView(btnMenu, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(6) })
-            addView(btnCam, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(6) })
-            addView(btnMute, LinearLayout.LayoutParams(-2, -2))
-        }
-        root.addView(bottomBar, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START))
-
-        // ===== 🏆 PRO-LEVEL ARCADE MENU CARD OVERLAY =====
-        tvTitle = label("🐉 3D SNAKE MASTER", 26f, color = green).apply {
-            gravity = Gravity.CENTER
-            setShadowLayer(16f, 0f, 0f, green)
-        }
-
-        tvMsg = label("100 Levels • Ultra 3D Slither", 13f, false, 0xFFB0C0E0.toInt()).apply {
-            gravity = Gravity.CENTER
-            setPadding(0, dp(4), 0, dp(16))
-        }
-
-        // Difficulty Selector Bar
-        fun updateDiffUi() {
-            btnEasy.background = if (currentDifficulty == 0) pill(green, 0xFF55FFBA.toInt(), r = 16) else pill(0x22FFFFFF.toInt(), 0x22FFFFFF.toInt(), r = 16)
-            btnEasy.setTextColor(if (currentDifficulty == 0) 0xFF04281A.toInt() else Color.WHITE)
-
-            btnMedium.background = if (currentDifficulty == 1) pill(0xFF35C4FF.toInt(), 0xFF88DDFF.toInt(), r = 16) else pill(0x22FFFFFF.toInt(), 0x22FFFFFF.toInt(), r = 16)
-            btnMedium.setTextColor(if (currentDifficulty == 1) 0xFF041E28.toInt() else Color.WHITE)
-
-            btnHard.background = if (currentDifficulty == 2) pill(0xFFFF4A3A.toInt(), 0xFFFF7766.toInt(), r = 16) else pill(0x22FFFFFF.toInt(), 0x22FFFFFF.toInt(), r = 16)
-            btnHard.setTextColor(if (currentDifficulty == 2) 0xFF280404.toInt() else Color.WHITE)
-        }
-
-        fun createDiffBtn(text: String, mode: Int) = Button(this).apply {
-            this.text = text
-            isAllCaps = false
-            textSize = 12f
-            setPadding(dp(14), dp(6), dp(14), dp(6))
-            setOnClickListener {
-                Sfx.click()
-                currentDifficulty = mode
-                getSharedPreferences("snake3d", MODE_PRIVATE).edit().putInt("difficulty", mode).apply()
-                glView.queueEvent { renderer.setDifficulty(mode) }
-                updateDiffUi()
-            }
-        }
-
-        btnEasy = createDiffBtn("🟢 Easy", 0)
-        btnMedium = createDiffBtn("🟡 Normal", 1)
-        btnHard = createDiffBtn("🔴 Fast", 2)
-
-        val diffLayout = LinearLayout(this).apply {
+        // Nokia Softkeys Row with Blue Indicator Bars (Matching Screenshots)
+        val softkeysRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            background = pill(0x33000000.toInt(), 0x22FFFFFF.toInt(), r = 20)
-            setPadding(dp(4), dp(4), dp(4), dp(4))
-            addView(btnEasy)
-            addView(btnMedium, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(4); rightMargin = dp(4) })
-            addView(btnHard)
-        }
-        updateDiffUi()
-
-        // Primary Hero Play Button
-        btnContinue = Button(this).apply {
-            text = if (savedLevel > 1) "▶  CONTINUE (LV $savedLevel/100)" else "▶  PLAY GAME"
-            isAllCaps = false
-            textSize = 15f
-            setTextColor(0xFF04281A.toInt())
-            setTypeface(typeface, Typeface.BOLD)
-            background = pill(green, 0xFF55FFBA.toInt(), r = 28)
-            setPadding(dp(36), dp(12), dp(36), dp(12))
-            setOnClickListener {
-                Sfx.click()
-                glView.queueEvent { renderer.startAtLevel(savedLevel) }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(12)
             }
         }
 
-        // Secondary Options Row (Skin + Reset)
-        skinBtn = Button(this).apply {
-            text = "🎨 ${skinNames[0]}"
-            isAllCaps = false
-            textSize = 13f
-            setTextColor(Color.WHITE)
-            background = pill(0x22FFFFFF.toInt(), 0x44FFFFFF.toInt(), r = 18)
-            setPadding(dp(16), dp(8), dp(16), dp(8))
-            setOnClickListener {
-                Sfx.click()
-                skinIdx = glView.let {
-                    val s = renderer.nextSkin()
-                    skinBtn.text = "🎨 ${skinNames[s]}"
-                    s
-                }
-            }
-        }
-
-        btnReset = Button(this).apply {
-            text = "🔄 Reset (LV 1)"
-            isAllCaps = false
-            textSize = 13f
-            setTextColor(0xFFFFAA99.toInt())
-            background = pill(0x22FF4444.toInt(), 0x44FF5555.toInt(), r = 18)
-            setPadding(dp(16), dp(8), dp(16), dp(8))
-            setOnClickListener {
-                Sfx.click()
-                savedLevel = 1
-                getSharedPreferences("snake3d", MODE_PRIVATE).edit().putInt("savedLevel", 1).apply()
-                btnContinue.text = "▶  PLAY GAME"
-                glView.queueEvent { renderer.resetToLevel1() }
-            }
-        }
-
-        val secondaryRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(0, dp(12), 0, dp(16))
-            addView(skinBtn, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8) })
-            addView(btnReset, LinearLayout.LayoutParams(-2, -2))
-        }
-
-        // Developer Social Links Row
-        fun socialBtn(text: String, url: String) = Button(this).apply {
-            this.text = text
-            isAllCaps = false
-            textSize = 11f
-            setTextColor(0xFFB0C0E0.toInt())
-            background = pill(0x22FFFFFF.toInt(), 0x33FFFFFF.toInt(), r = 14)
-            setPadding(dp(12), dp(4), dp(12), dp(4))
-            setOnClickListener {
-                Sfx.click()
-                openUrl(url)
-            }
-        }
-
-        val btnGithub = socialBtn("🐙 GitHub", "https://github.com/muzamilmeerdev")
-        val btnLinkedin = socialBtn("💼 LinkedIn", "https://www.linkedin.com/in/muzamilahmadmir")
-
-        val socialLayout = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(0, dp(8), 0, 0)
-            addView(btnGithub, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8) })
-            addView(btnLinkedin, LinearLayout.LayoutParams(-2, -2))
-        }
-
-        val devCreditLabel = label("Developed by muzamilmeerdev", 11f, bold = true, color = 0xEE38F2A0.toInt()).apply {
-            gravity = Gravity.CENTER
-            setPadding(0, dp(8), 0, 0)
-        }
-
-        overlay = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-            setBackgroundColor(0xB3050812.toInt())
-            val card = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-                background = pill(0xF20A0F1E.toInt(), 0x5538F2A0.toInt(), r = 32)
-                setPadding(dp(24), dp(24), dp(24), dp(20))
-                addView(tvTitle)
-                addView(tvMsg)
-                addView(diffLayout, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = dp(16) })
-                addView(btnContinue, LinearLayout.LayoutParams(-2, -2))
-                addView(secondaryRow)
-                addView(socialLayout)
-                addView(devCreditLabel)
-            }
-            addView(card, LinearLayout.LayoutParams(-2, -2).apply {
-                leftMargin = dp(24); rightMargin = dp(24)
-            })
-        }
-        root.addView(overlay, FrameLayout.LayoutParams(-1, -1))
-
-        btnMenu.setOnClickListener {
-            Sfx.click()
-            overlay.visibility = View.VISIBLE
-        }
-
-        // ===== 🌟 STYLISH 3D SNAKE SPLASH SCREEN OVERLAY =====
-        val tvSplashIcon = label("🐉👑", 64f).apply { gravity = Gravity.CENTER }
-        val tvSplashTitle = label("3D SNAKE MASTER", 26f, bold = true, color = green).apply {
-            gravity = Gravity.CENTER
-            setShadowLayer(16f, 0f, 0f, green)
-        }
-        val tvSplashSub = label("100 Levels • Ultra 3D Slither", 13f, bold = false, color = 0xFFB0C0E0.toInt()).apply {
-            gravity = Gravity.CENTER
-            setPadding(0, dp(4), 0, dp(24))
-        }
-
-        val splashLoader = ProgressBar(this).apply {
-            indeterminateTintList = ColorStateList.valueOf(green)
-        }
-
-        val tvSplashStatus = label("Loading 3D Shaders...", 12f, bold = false, color = 0xAA8899BB.toInt()).apply {
-            gravity = Gravity.CENTER
-            setPadding(0, dp(8), 0, 0)
-        }
-
-        val tvSplashDev = label("Developed by muzamilmeerdev", 11f, bold = true, color = 0xEE38F2A0.toInt()).apply {
-            gravity = Gravity.CENTER
-        }
-
-        val splashContent = LinearLayout(this).apply {
+        fun createSoftKey(label: String, onClick: () -> Unit) = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            addView(tvSplashIcon)
-            addView(tvSplashTitle)
-            addView(tvSplashSub)
-            addView(splashLoader, LinearLayout.LayoutParams(dp(36), dp(36)))
-            addView(tvSplashStatus)
+
+            val blueBar = View(context).apply {
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#0066CC")) // Blue Softkey Accent Bar
+                    cornerRadius = dp(4).toFloat()
+                }
+            }
+            addView(blueBar, LinearLayout.LayoutParams(dp(44), dp(4)).apply { bottomMargin = dp(4) })
+
+            val btn = Button(context).apply {
+                text = label
+                textSize = 13f
+                setTextColor(Color.parseColor("#20242A"))
+                setTypeface(typeface, Typeface.BOLD)
+                isAllCaps = false
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#E8ECF0")) // Soft Button Color
+                    cornerRadius = dp(14).toFloat()
+                    setStroke(dp(2), Color.parseColor("#B0B4B8"))
+                }
+                setOnClickListener { onClick() }
+            }
+            addView(btn, LinearLayout.LayoutParams(dp(125), dp(40)))
         }
 
-        splashOverlay = FrameLayout(this).apply {
-            setBackgroundColor(0xFF050812.toInt())
-            addView(splashContent, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
-            addView(tvSplashDev, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { bottomMargin = dp(36) })
+        val btnSoftLeft = createSoftKey("— Select —") { lcdView.handleInput("SELECT") }
+        val btnSoftRight = createSoftKey("— Pause —") {
+            if (lcdView.currentState == NokiaLcdView.STATE_PLAYING) {
+                lcdView.handleInput("PAUSE")
+            } else {
+                lcdView.handleInput("RIGHT")
+            }
         }
-        root.addView(splashOverlay, FrameLayout.LayoutParams(-1, -1))
 
-        setContentView(root)
+        softkeysRow.addView(btnSoftLeft, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(12) })
+        softkeysRow.addView(btnSoftRight, LinearLayout.LayoutParams(-2, -2))
 
-        // Smooth Splash Screen Progress & Fade-out Transition
-        handler.postDelayed({ tvSplashStatus.text = "Initializing 3D World..." }, 800)
-        handler.postDelayed({ tvSplashStatus.text = "Ready!" }, 1500)
-        handler.postDelayed({
-            splashOverlay.animate()
-                .alpha(0f)
-                .setDuration(500)
-                .withEndAction { splashOverlay.visibility = View.GONE }
-                .start()
-        }, 2000)
+        // D-Pad Directional Controls (Soft Rounded Curved Center Keypad)
+        val dpadLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(14)
+            }
+        }
+
+        fun createDpadBtn(text: String, onClick: () -> Unit) = Button(this).apply {
+            this.text = text
+            textSize = 16f
+            setTextColor(Color.parseColor("#15181C"))
+            setTypeface(typeface, Typeface.BOLD)
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#E4E8EC")) // Soft Grey Keypad
+                cornerRadius = dp(16).toFloat()
+                setStroke(dp(2), Color.parseColor("#B4B8BC"))
+            }
+            setOnClickListener { onClick() }
+        }
+
+        val btnUp = createDpadBtn("▲") { lcdView.handleInput("UP") }
+        val btnLeft = createDpadBtn("◄") { lcdView.handleInput("LEFT") }
+        val btnCenter = createDpadBtn("OK") { lcdView.handleInput("SELECT") }
+        val btnRight = createDpadBtn("►") { lcdView.handleInput("RIGHT") }
+        val btnDown = createDpadBtn("▼") { lcdView.handleInput("DOWN") }
+
+        val dpadMidRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            addView(btnLeft, LinearLayout.LayoutParams(dp(56), dp(44)).apply { rightMargin = dp(8) })
+            addView(btnCenter, LinearLayout.LayoutParams(dp(64), dp(44)))
+            addView(btnRight, LinearLayout.LayoutParams(dp(56), dp(44)).apply { leftMargin = dp(8) })
+        }
+
+        dpadLayout.addView(btnUp, LinearLayout.LayoutParams(dp(64), dp(42)).apply { bottomMargin = dp(4) })
+        dpadLayout.addView(dpadMidRow)
+        dpadLayout.addView(btnDown, LinearLayout.LayoutParams(dp(64), dp(42)).apply { topMargin = dp(4) })
+
+        // Keypad Grid (3x4 Soft Buttons: 2=Up, 4=Left, 6=Right, 8=Down)
+        val keypadGrid = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+        }
+
+        val numKeys = arrayOf(
+            arrayOf("1", "2 ▲", "3"),
+            arrayOf("4 ◄", "5 OK", "6 ►"),
+            arrayOf("7", "8 ▼", "9"),
+            arrayOf("*", "0", "#")
+        )
+
+        for (row in numKeys) {
+            val rowLayout = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(6)
+                }
+            }
+            for (keyText in row) {
+                val btnKey = Button(this).apply {
+                    text = keyText
+                    textSize = 12f
+                    setTextColor(Color.parseColor("#1B1F24"))
+                    setTypeface(typeface, Typeface.BOLD)
+                    isAllCaps = false
+                    background = GradientDrawable().apply {
+                        setColor(Color.parseColor("#ECEFF2")) // Soft White-Grey Button
+                        cornerRadius = dp(14).toFloat()
+                        setStroke(dp(1), Color.parseColor("#B8BCBE"))
+                    }
+                    setOnClickListener {
+                        when {
+                            keyText.contains("2") || keyText.contains("▲") -> lcdView.handleInput("UP")
+                            keyText.contains("4") || keyText.contains("◄") -> lcdView.handleInput("LEFT")
+                            keyText.contains("6") || keyText.contains("►") -> lcdView.handleInput("RIGHT")
+                            keyText.contains("8") || keyText.contains("▼") -> lcdView.handleInput("DOWN")
+                            keyText.contains("5") || keyText.contains("OK") -> lcdView.handleInput("SELECT")
+                            else -> { NokiaAudioSynth.click(); Haptics.click() }
+                        }
+                    }
+                }
+                rowLayout.addView(btnKey, LinearLayout.LayoutParams(dp(82), dp(40)).apply {
+                    leftMargin = dp(4); rightMargin = dp(4)
+                })
+            }
+            keypadGrid.addView(rowLayout)
+        }
+
+        // Developer Credit Label
+        val tvDevCredit = TextView(this).apply {
+            text = "Nokia Snake Xenzia Arcade • Developed by muzamilmeerdev"
+            textSize = 10f
+            setTextColor(Color.parseColor("#50565C"))
+            gravity = Gravity.CENTER
+            setPadding(0, dp(10), 0, 0)
+        }
+
+        // Assemble Layout
+        phoneBody.addView(headerLayout)
+        phoneBody.addView(iconsRow)
+        phoneBody.addView(lcdContainer)
+        phoneBody.addView(softkeysRow)
+        phoneBody.addView(dpadLayout)
+        phoneBody.addView(keypadGrid)
+        phoneBody.addView(tvDevCredit)
+
+        rootLayout.addView(phoneBody, LinearLayout.LayoutParams(dp(350), ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        setContentView(rootLayout)
     }
 
     override fun onPause() {
         super.onPause()
-        glView.queueEvent { renderer.pause() }
-        glView.onPause()
+        if (::lcdView.isInitialized) {
+            lcdView.stopGameLoop()
+        }
     }
 
     override fun onResume() {
         super.onResume()
-        glView.onResume()
-    }
-
-    // ----- GameListener (GL thread callbacks -> UI thread) -----
-    private fun flash(v: TextView, text: String, hold: Long) {
-        v.text = text; v.animate().cancel(); v.alpha = 1f
-        v.animate().alpha(0f).setStartDelay(hold).setDuration(400).start()
-    }
-
-    override fun onHud(score: Int, level: Int, best: Int, levelName: String, progress: Float, accent: Int) {
-        runOnUiThread {
-            tvScore.text = "🎯 $score"; tvBest.text = "🏆 $best"
-            tvLevel.text = "⚡ LV $level/100 · $levelName"
-            bar.progress = (progress * 100).toInt()
-            bar.progressTintList = ColorStateList.valueOf(accent)
-            tvToast.setTextColor(accent); tvBanner.setTextColor(accent); tvTitle.setTextColor(accent)
+        if (::lcdView.isInitialized && lcdView.currentState == NokiaLcdView.STATE_PLAYING) {
+            lcdView.startGameLoop()
         }
     }
-
-    override fun onSaveLevel(level: Int, score: Int, best: Int) {
-        runOnUiThread {
-            if (level > savedLevel) {
-                savedLevel = level
-                getSharedPreferences("snake3d", MODE_PRIVATE).edit()
-                    .putInt("savedLevel", savedLevel)
-                    .putInt("best", best)
-                    .apply()
-                btnContinue.text = "▶  CONTINUE (LV $savedLevel/100)"
-            }
-        }
-    }
-
-    override fun onFx(text: String) { runOnUiThread { tvFx.text = text } }
-    override fun onToast(text: String) { runOnUiThread { flash(tvToast, text, 450) } }
-    override fun onBanner(title: String, sub: String) {
-        runOnUiThread { flash(tvBanner, title, 850); flash(tvBannerSub, sub, 850) }
-    }
-
-    override fun onState(state: Int, score: Int, level: Int, best: Int) {
-        runOnUiThread {
-            when (state) {
-                1 -> {
-                    overlay.visibility = View.GONE
-                }
-                2 -> {
-                    tvTitle.text = "GAME PAUSED"
-                    tvMsg.text = "Take a breather!\nTap below when ready to continue."
-                    btnContinue.text = "▶  RESUME (LV $level)"
-                    overlay.visibility = View.VISIBLE
-                }
-                3 -> {
-                    if (level > savedLevel) savedLevel = level
-                    getSharedPreferences("snake3d", MODE_PRIVATE).edit()
-                        .putInt("savedLevel", savedLevel)
-                        .putInt("best", best)
-                        .apply()
-                    handler.postDelayed({
-                        tvTitle.text = "GAME OVER 💥"
-                        tvMsg.text = "Final Score: $score\nReached Level $level/100 • Saved Level $savedLevel"
-                        btnContinue.text = "▶  CONTINUE (LV $savedLevel/100)"
-                        overlay.visibility = View.VISIBLE
-                    }, 600)
-                }
-            }
-        }
-    }
-}
-
-/** Saari sounds code se banti hain (koi mp3/wav file nahi chahiye). */
-interface GameListener {
-    fun onHud(score: Int, level: Int, best: Int, levelName: String, progress: Float, accent: Int)
-    fun onSaveLevel(level: Int, score: Int, best: Int)
-    fun onFx(text: String)
-    fun onToast(text: String)
-    fun onBanner(title: String, sub: String)
-    /** state: 0 idle, 1 play, 2 paused, 3 over */
-    fun onState(state: Int, score: Int, level: Int, best: Int)
-}
-
-class Mesh(data: FloatArray) {
-    val buf: FloatBuffer = ByteBuffer.allocateDirect(data.size * 4)
-        .order(ByteOrder.nativeOrder()).asFloatBuffer().apply { put(data); position(0) }
-    val count = data.size / 6
-
-    companion object {
-        fun cube(): Mesh {
-            val faces = arrayOf(
-                floatArrayOf(0f, 0f, 1f, -.5f, -.5f, .5f, .5f, -.5f, .5f, .5f, .5f, .5f, -.5f, .5f, .5f),
-                floatArrayOf(0f, 0f, -1f, .5f, -.5f, -.5f, -.5f, -.5f, -.5f, -.5f, .5f, -.5f, .5f, .5f, -.5f),
-                floatArrayOf(1f, 0f, 0f, .5f, -.5f, .5f, .5f, -.5f, -.5f, .5f, .5f, -.5f, .5f, .5f, .5f),
-                floatArrayOf(-1f, 0f, 0f, -.5f, -.5f, -.5f, -.5f, -.5f, .5f, -.5f, .5f, .5f, -.5f, .5f, -.5f),
-                floatArrayOf(0f, 1f, 0f, -.5f, .5f, .5f, .5f, .5f, .5f, .5f, .5f, -.5f, -.5f, .5f, -.5f),
-                floatArrayOf(0f, -1f, 0f, -.5f, -.5f, -.5f, .5f, -.5f, -.5f, .5f, -.5f, .5f, -.5f, -.5f, -.5f)
-            )
-            val l = ArrayList<Float>()
-            for (f in faces) {
-                for (idx in intArrayOf(0, 1, 2, 0, 2, 3)) {
-                    l.add(f[3 + idx * 3]); l.add(f[4 + idx * 3]); l.add(f[5 + idx * 3])
-                    l.add(f[0]); l.add(f[1]); l.add(f[2])
-                }
-            }
-            return Mesh(l.toFloatArray())
-        }
-
-        fun sphere(stacks: Int = 16, slices: Int = 22): Mesh {
-            val l = ArrayList<Float>()
-            fun pt(i: Int, j: Int): FloatArray {
-                val v = Math.PI * i / stacks
-                val u = 2 * Math.PI * j / slices
-                return floatArrayOf((sin(v) * cos(u)).toFloat(), cos(v).toFloat(), (sin(v) * sin(u)).toFloat())
-            }
-            fun add(p: FloatArray) {
-                l.add(p[0] * .5f); l.add(p[1] * .5f); l.add(p[2] * .5f)
-                l.add(p[0]); l.add(p[1]); l.add(p[2])
-            }
-            for (i in 0 until stacks) for (j in 0 until slices) {
-                val a = pt(i, j); val b = pt(i + 1, j); val c = pt(i + 1, j + 1); val d = pt(i, j + 1)
-                add(a); add(b); add(c); add(a); add(c); add(d)
-            }
-            return Mesh(l.toFloatArray())
-        }
-    }
-}
-
-private class Cell(val x: Int, val z: Int)
-private class Theme(val name: String, val floor: Int, val wall: Int, val bg: Int, val speed: Float)
-private class Part(var x: Float, var y: Float, var z: Float, var vx: Float, var vy: Float, var vz: Float, var life: Float, val c: FloatArray)
-private class Power(val type: Int, val x: Int, val z: Int, var ttl: Float)
-
-class GameRenderer(
-    private val listener: GameListener,
-    private var bestScore: Int,
-    private var startSavedLevel: Int = 1,
-    private var currentDifficulty: Int = 1 // 0: Easy, 1: Medium, 2: Hard
-) : GLSurfaceView.Renderer {
-
-    private val gridN = 20
-    private val gridH = 10f
-    private val needApples = 5
-
-    // Procedural Theme Bank for 100 Levels
-    private val baseThemes = listOf(
-        Theme("Neon Meadow", 0xFF141C36.toInt(), 0xFF38F2A0.toInt(), 0xFF0B1020.toInt(), .16f),
-        Theme("Ocean Deep", 0xFF0E2A3A.toInt(), 0xFF35C4FF.toInt(), 0xFF061A26.toInt(), .145f),
-        Theme("Sunset Desert", 0xFF3A2314.toInt(), 0xFFFFA43A.toInt(), 0xFF24120A.toInt(), .13f),
-        Theme("Violet Void", 0xFF24123A.toInt(), 0xFFC86BFF.toInt(), 0xFF120A24.toInt(), .115f),
-        Theme("Lava Core", 0xFF3A1414.toInt(), 0xFFFF4A3A.toInt(), 0xFF240808.toInt(), .10f),
-        Theme("Cyber Matrix", 0xFF0A281E.toInt(), 0xFF00FF99.toInt(), 0xFF04140E.toInt(), .15f),
-        Theme("Solar Flare", 0xFF321A08.toInt(), 0xFFFF9900.toInt(), 0xFF180A04.toInt(), .13f),
-        Theme("Quantum Realm", 0xFF1A0A32.toInt(), 0xFFD435FF.toInt(), 0xFF0A0418.toInt(), .11f),
-        Theme("Titanium Forge", 0xFF1A222A.toInt(), 0xFF00E5FF.toInt(), 0xFF0C1014.toInt(), .10f),
-        Theme("Infinity Master", 0xFF2A0A1A.toInt(), 0xFFFF358B.toInt(), 0xFF14040C.toInt(), .085f)
-    )
-
-    // Dynamic procedural theme generator for 100 levels
-    private fun currentTheme(): Theme {
-        val index = (level - 1) % baseThemes.size
-        val realmPrefix = arrayOf(
-            "Alpha", "Beta", "Gamma", "Delta", "Omega", "Hyper", "Ultra", "Cosmic", "Prime", "Master"
-        )
-        val realmName = "${realmPrefix[(level - 1) / 10 % realmPrefix.size]} ${baseThemes[index].name}"
-        val base = baseThemes[index]
-        return Theme(realmName, base.floor, base.wall, base.bg, base.speed)
-    }
-
-    // ---------- OpenGL ----------
-    private var program = 0
-    private var aPosHandle = 0; private var aNorHandle = 0
-    private var uVPHandle = 0; private var uMHandle = 0; private var uColorHandle = 0; private var uGlowHandle = 0
-    private var uLightHandle = 0; private var uFogHandle = 0; private var uCamHandle = 0
-    private lateinit var cubeMesh: Mesh
-    private lateinit var sphereMesh: Mesh
-    private val proj = FloatArray(16); private val view = FloatArray(16)
-    private val vp = FloatArray(16); private val model = FloatArray(16)
-    private var aspect = 1f
-
-    private val vertexShaderCode = """
-        uniform mat4 uVP; uniform mat4 uM;
-        attribute vec3 aPos; attribute vec3 aNor;
-        varying vec3 vN; varying vec3 vW;
-        void main(){ 
-            vec4 w = uM * vec4(aPos, 1.0); 
-            vW = w.xyz; 
-            vN = mat3(uM) * aNor; 
-            gl_Position = uVP * w; 
-        }
-    """.trimIndent()
-
-    private val fragmentShaderCode = """
-        precision mediump float;
-        varying vec3 vN; varying vec3 vW;
-        uniform vec4 uColor; uniform float uGlow; uniform vec3 uLight; uniform vec3 uFog; uniform vec3 uCam;
-        void main(){
-          vec3 n = normalize(vN);
-          vec3 l = normalize(uLight);
-          float diff = max(dot(n, l), 0.0);
-          
-          // Specular Highlight
-          vec3 v = normalize(uCam - vW);
-          vec3 r = reflect(-l, n);
-          float spec = pow(max(dot(v, r), 0.0), 28.0) * 0.55;
-          
-          // Rim Lighting (Glowing 3D Outline)
-          float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0) * 0.35;
-          
-          vec3 c = uColor.rgb * (0.35 + 0.65 * diff) + vec3(spec) + uColor.rgb * (uGlow + rim);
-          
-          // Soft atmospheric fog
-          float f = clamp((distance(vW, uCam) - 100.0) / 120.0, 0.0, 1.0);
-          gl_FragColor = vec4(mix(c, uFog, f), uColor.a);
-        }
-    """.trimIndent()
-
-    // ---------- Game State ----------
-    private var gameState = 0
-    private val snake = ArrayList<Cell>()
-    private val px = FloatArray(1000); private val pz = FloatArray(1000)
-    private var dx = 0; private var dz = -1
-    private var lastDx = 0; private var lastDz = -1
-
-    // Input Queue
-    private val inputQueue = ArrayDeque<Pair<Int, Int>>()
-
-    private var foodX = 0; private var foodZ = 0
-    private var isGoldenApple = false
-    private var score = 0; private var level = min(startSavedLevel, 100); private var eaten = 0
-    private var moveInterval = .16f; private var moveAcc = 0f
-    private val obstacles = ArrayList<Cell>(); private val obstHeights = ArrayList<Float>()
-    private var activePowerup: Power? = null
-    private var fxSlow = 0f; private var fxX2 = 0f; private var fxGhost = 0f
-    private var combo = 1; private var lastEatTime = 0L
-    private val particles = ArrayList<Part>()
-    private var camMode = 0; private var skinIdx = 0
-    private var shakeAmount = 0f; private var elapsedTime = 0f; private var lastTimeNanos = 0L
-    private val eye = floatArrayOf(0f, 24f, 14f); private val lookTarget = floatArrayOf(0f, 0f, 0f)
-    private var camDx = 0f; private var camDz = -1f; private var headAngle = 180f
-    private var fxText = ""
-    private val random = Random.Default
-
-    // Ambient 3D Cosmic Starfield Background Particles
-    private val starfield = Array(45) {
-        floatArrayOf(
-            (random.nextFloat() - .5f) * 65f,
-            random.nextFloat() * 30f + 2f,
-            (random.nextFloat() - .5f) * 65f,
-            random.nextFloat() * .06f + .03f
-        )
-    }
-
-    // ---------- Helpers ----------
-    private fun rgb(c: Int) = floatArrayOf(Color.red(c) / 255f, Color.green(c) / 255f, Color.blue(c) / 255f)
-
-    // Dynamic speed based on selected difficulty mode
-    private fun calcLevelSpeed(): Float {
-        return when (currentDifficulty) {
-            0 -> .22f // Easy: Relaxed slow speed from start to finish!
-            2 -> max(.075f, .11f - ((level - 1) / 10f) * .01f) // Hard: Fast
-            else -> max(.085f, currentTheme().speed - ((level - 1) / 10f) * .008f) // Medium: Normal
-        }
-    }
-
-    private fun worldX(x: Int) = x - gridH + .5f
-    private fun worldZ(z: Int) = z - gridH + .5f
-    private fun isCellFree(x: Int, z: Int) = snake.none { it.x == x && it.z == z } && obstacles.none { it.x == x && it.z == z }
-
-    private fun powerColor(type: Int) = when (type) {
-        0 -> floatArrayOf(.2f, .77f, 1f)
-        1 -> floatArrayOf(1f, .82f, .23f)
-        else -> floatArrayOf(1f, 1f, 1f)
-    }
-
-    private fun segmentColor(i: Int, len: Int): FloatArray {
-        val f = i.toFloat() / max(len, 1)
-        val hue = when (skinIdx) {
-            0 -> 150f - 36f * f
-            1 -> 8f + 25f * f
-            2 -> 195f + 30f * f
-            else -> (i * 25f + elapsedTime * 20f) % 360f
-        }
-        val c = Color.HSVToColor(floatArrayOf(hue, .78f, if (i == 0) 1f else .92f))
-        return rgb(c)
-    }
-
-    private fun notifyHud() = listener.onHud(score, level, bestScore, currentTheme().name, eaten / needApples.toFloat(), currentTheme().wall)
-
-    // ---------- GL Setup ----------
-    private fun compileShader(type: Int, src: String): Int {
-        val s = GLES20.glCreateShader(type)
-        GLES20.glShaderSource(s, src)
-        GLES20.glCompileShader(s)
-        return s
-    }
-
-    override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-        GLES20.glEnable(GLES20.GL_DEPTH_TEST)
-        GLES20.glEnable(GLES20.GL_BLEND)
-        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
-        program = GLES20.glCreateProgram()
-        GLES20.glAttachShader(program, compileShader(GLES20.GL_VERTEX_SHADER, vertexShaderCode))
-        GLES20.glAttachShader(program, compileShader(GLES20.GL_FRAGMENT_SHADER, fragmentShaderCode))
-        GLES20.glLinkProgram(program)
-        aPosHandle = GLES20.glGetAttribLocation(program, "aPos")
-        aNorHandle = GLES20.glGetAttribLocation(program, "aNor")
-        uVPHandle = GLES20.glGetUniformLocation(program, "uVP")
-        uMHandle = GLES20.glGetUniformLocation(program, "uM")
-        uColorHandle = GLES20.glGetUniformLocation(program, "uColor")
-        uGlowHandle = GLES20.glGetUniformLocation(program, "uGlow")
-        uLightHandle = GLES20.glGetUniformLocation(program, "uLight")
-        uFogHandle = GLES20.glGetUniformLocation(program, "uFog")
-        uCamHandle = GLES20.glGetUniformLocation(program, "uCam")
-        cubeMesh = Mesh.cube(); sphereMesh = Mesh.sphere()
-        lastTimeNanos = System.nanoTime()
-        if (snake.isEmpty()) resetGameToLevel(startSavedLevel) else applyThemeBackground()
-    }
-
-    override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
-        GLES20.glViewport(0, 0, width, height)
-        aspect = width.toFloat() / height
-        Matrix.perspectiveM(proj, 0, 50f, aspect, .1f, 300f)
-    }
-
-    private fun applyThemeBackground() {
-        val b = rgb(currentTheme().bg)
-        GLES20.glClearColor(b[0], b[1], b[2], 1f)
-    }
-
-    // ---------- Controls ----------
-    fun setDifficulty(mode: Int) {
-        currentDifficulty = mode
-        moveInterval = calcLevelSpeed()
-    }
-
-    fun startAtLevel(targetLv: Int) {
-        resetGameToLevel(targetLv)
-        gameState = 1
-        listener.onState(1, score, level, bestScore)
-    }
-
-    fun resetToLevel1() {
-        startSavedLevel = 1
-        resetGameToLevel(1)
-        gameState = 1
-        listener.onState(1, score, level, bestScore)
-    }
-
-    fun pause() {
-        if (gameState == 1) { gameState = 2; listener.onState(2, score, level, bestScore) }
-        else if (gameState == 2) { gameState = 1; listener.onState(1, score, level, bestScore) }
-    }
-
-    fun toggleCam() { camMode = 1 - camMode }
-    fun nextSkin(): Int { skinIdx = (skinIdx + 1) % 4; return skinIdx }
-
-    fun press(c: Char) {
-        if (gameState != 1) return
-
-        val referenceDx: Int
-        val referenceDz: Int
-        if (inputQueue.isNotEmpty()) {
-            val lastInQueue = inputQueue.last
-            referenceDx = lastInQueue.first
-            referenceDz = lastInQueue.second
-        } else {
-            referenceDx = lastDx
-            referenceDz = lastDz
-        }
-
-        var newDx = 0; var newDz = 0
-        if (camMode == 1) { // Follow Cam mode
-            when (c) {
-                'l' -> { newDx = referenceDz; newDz = -referenceDx }
-                'r' -> { newDx = -referenceDz; newDz = referenceDx }
-                else -> return
-            }
-        } else { // Cardinal turn
-            when (c) {
-                'u' -> { newDx = 0; newDz = -1 }
-                'd' -> { newDx = 0; newDz = 1 }
-                'l' -> { newDx = -1; newDz = 0 }
-                'r' -> { newDx = 1; newDz = 0 }
-            }
-        }
-
-        if (newDx == -referenceDx && newDz == -referenceDz) return
-        if (newDx == referenceDx && newDz == referenceDz) return
-
-        if (inputQueue.size < 2) {
-            inputQueue.add(Pair(newDx, newDz))
-            Sfx.turn()
-        }
-    }
-
-    private fun resetGameToLevel(startLv: Int) {
-        snake.clear()
-        inputQueue.clear()
-
-        score = 0
-        level = max(1, min(startLv, 100))
-        eaten = 0
-        moveAcc = 0f
-        camDx = 0f; camDz = -1f; headAngle = 180f
-
-        // Snake length grows with initial level reached!
-        val initialLen = min(3 + (level - 1) * 2, 35)
-        val startX = 10
-        val startZ = 10
-        for (i in 0 until initialLen) {
-            val zPos = min(gridN - 1, startZ + i)
-            snake.add(Cell(startX, zPos))
-        }
-        for (i in 0 until snake.size) {
-            px[i] = worldX(snake[i].x)
-            pz[i] = worldZ(snake[i].z)
-        }
-
-        dx = 0; dz = -1; lastDx = 0; lastDz = -1
-        applyThemeBackground()
-        moveInterval = calcLevelSpeed()
-        spawnObstacles()
-        maybeSpawnFood()
-        clearPowerups()
-        notifyHud()
-    }
-
-    private fun spawnFood() {
-        var x: Int; var z: Int
-        do { x = random.nextInt(gridN); z = random.nextInt(gridN) } while (!isCellFree(x, z))
-        foodX = x; foodZ = z
-        // 20% chance for Rare Golden Bonus Apple
-        isGoldenApple = random.nextFloat() <= 0.20f
-    }
-
-    private fun spawnObstacles() {
-        obstacles.clear(); obstHeights.clear()
-        val count = if (currentDifficulty == 0) 0 else min((level - 1) * 2, 8)
-        val head = snake[0]
-        var tries = 0
-        while (obstacles.size < count && tries < 500) {
-            tries++
-            val x = random.nextInt(gridN); val z = random.nextInt(gridN)
-            if (abs(x - head.x) + abs(z - head.z) < 5) continue
-            if (!isCellFree(x, z)) continue
-            obstacles.add(Cell(x, z)); obstHeights.add(.9f + random.nextFloat() * .6f)
-        }
-    }
-
-    private fun clearPowerups() {
-        activePowerup = null; fxSlow = 0f; fxX2 = 0f; fxGhost = 0f; combo = 1; lastEatTime = 0L
-        fxText = ""; listener.onFx("")
-    }
-
-    private fun maybeSpawnPowerup() {
-        if (activePowerup != null || random.nextFloat() > .4f) return
-        var x: Int; var z: Int; var tries = 0
-        do {
-            x = random.nextInt(gridN); z = random.nextInt(gridN); tries++
-        } while (tries < 100 && (!isCellFree(x, z) || (x == foodX && z == foodZ)))
-        activePowerup = Power(random.nextInt(3), x, z, 10f)
-    }
-
-    private fun collectPowerup() {
-        val p = activePowerup ?: return
-        when (p.type) {
-            0 -> { fxSlow = 6f; listener.onToast("🐢 Slow-mo") }
-            1 -> { fxX2 = 8f; listener.onToast("✨ Double points") }
-            else -> { fxGhost = 6f; listener.onToast("👻 Ghost mode") }
-        }
-        Sfx.power()
-        Haptics.power()
-        spawnParticleBurst(worldX(p.x), .6f, worldZ(p.z), powerColor(p.type))
-        activePowerup = null
-    }
-
-    private fun tickEffects(dt: Float) {
-        fxSlow = max(0f, fxSlow - dt)
-        fxX2 = max(0f, fxX2 - dt)
-        fxGhost = max(0f, fxGhost - dt)
-        activePowerup?.let { it.ttl -= dt; if (it.ttl <= 0f) activePowerup = null }
-        val sb = StringBuilder()
-        if (fxSlow > 0) sb.append("🐢 Slow ${ceil(fxSlow).toInt()}s   ")
-        if (fxX2 > 0) sb.append("✨ x2 ${ceil(fxX2).toInt()}s   ")
-        if (fxGhost > 0) sb.append("👻 Ghost ${ceil(fxGhost).toInt()}s")
-        val s = sb.toString()
-        if (s != fxText) { fxText = s; listener.onFx(s) }
-    }
-
-    private fun spawnParticleBurst(x: Float, y: Float, z: Float, color: FloatArray) {
-        for (i in 0 until 20) {
-            particles.add(
-                Part(x, y, z, (random.nextFloat() - .5f) * 5.5f, random.nextFloat() * 5.5f + 1f,
-                    (random.nextFloat() - .5f) * 5.5f, .75f, color)
-            )
-        }
-    }
-
-    private fun levelUp() {
-        if (level < 100) {
-            level++
-        }
-        eaten = 0
-        moveInterval = calcLevelSpeed()
-        applyThemeBackground()
-        spawnObstacles()
-        Sfx.level()
-        listener.onSaveLevel(level, score, bestScore)
-        listener.onBanner("LEVEL $level", currentTheme().name)
-    }
-
-    private fun gameOver() {
-        gameState = 3
-        Sfx.over()
-        Haptics.gameOver()
-        shakeAmount = .8f
-        spawnParticleBurst(px[0], .5f, pz[0], floatArrayOf(1f, .23f, .3f))
-        if (score > bestScore) bestScore = score
-        listener.onState(3, score, level, bestScore)
-    }
-
-    private fun gameStep() {
-        if (inputQueue.isNotEmpty()) {
-            val nextDir = inputQueue.poll()
-            if (nextDir != null) {
-                dx = nextDir.first
-                dz = nextDir.second
-            }
-        }
-        lastDx = dx; lastDz = dz
-        val headX = snake[0].x + dx
-        val headZ = snake[0].z + dz
-        val isEating = headX == foodX && headZ == foodZ
-        val bodyCheckEnd = if (isEating) snake.size else snake.size - 1
-        var isDead = headX < 0 || headZ < 0 || headX >= gridN || headZ >= gridN
-
-        if (!isDead && fxGhost <= 0f) {
-            if (obstacles.any { it.x == headX && it.z == headZ }) isDead = true
-            for (i in 0 until bodyCheckEnd) {
-                if (snake[i].x == headX && snake[i].z == headZ) { isDead = true; break }
-            }
-        }
-        if (isDead) { gameOver(); return }
-
-        snake.add(0, Cell(headX, headZ))
-        activePowerup?.let { if (headX == it.x && headZ == it.z) collectPowerup() }
-
-        if (isEating) {
-            val now = System.currentTimeMillis()
-            combo = if (now - lastEatTime < 4000) min(combo + 1, 5) else 1
-            lastEatTime = now
-
-            val basePts = if (isGoldenApple) 30 else 10
-            val pts = basePts * level * combo * (if (fxX2 > 0f) 2 else 1)
-            score += pts
-
-            val toastText = if (isGoldenApple) "🌟 GOLDEN APPLE +$pts!" else "+$pts" + (if (combo > 1) "  x$combo COMBO!" else "")
-            listener.onToast(toastText)
-            eaten++
-            Sfx.eat()
-            Haptics.eat()
-
-            val pColor = if (isGoldenApple) floatArrayOf(1f, .85f, .1f) else floatArrayOf(1f, .45f, .5f)
-            spawnParticleBurst(worldX(foodX), .5f, worldZ(foodZ), pColor)
-            moveInterval = max(.065f, moveInterval - .0025f)
-            val n = snake.size
-            px[n - 1] = px[n - 2]; pz[n - 1] = pz[n - 2]
-            if (eaten >= needApples) levelUp()
-            maybeSpawnFood()
-            notifyHud()
-        } else {
-            snake.removeAt(snake.size - 1)
-        }
-    }
-
-    private fun maybeSpawnFood() {
-        maybeSpawnPowerup()
-        spawnFood()
-    }
-
-    // ---------- Frame Loop ----------
-    override fun onDrawFrame(gl: GL10?) {
-        val nowNanos = System.nanoTime()
-        val dt = min((nowNanos - lastTimeNanos) / 1e9f, .033f)
-        lastTimeNanos = nowNanos
-        elapsedTime += dt
-
-        if (gameState == 1) {
-            tickEffects(dt)
-            val currentInterval = moveInterval * (if (fxSlow > 0f) 1.7f else 1f)
-            moveAcc += dt
-            while (moveAcc >= currentInterval && gameState == 1) {
-                moveAcc -= currentInterval
-                gameStep()
-            }
-        }
-        animatePositions(dt)
-        renderScene()
-    }
-
-    private fun animatePositions(dt: Float) {
-        val k = 1f - exp(-dt * 22f)
-        for (i in 0 until snake.size) {
-            px[i] += (worldX(snake[i].x) - px[i]) * k
-            pz[i] += (worldZ(snake[i].z) - pz[i]) * k
-        }
-
-        // Slithering energy trail particles
-        if (gameState == 1 && random.nextFloat() < .25f) {
-            val color = segmentColor(0, snake.size)
-            particles.add(Part(px[0], .2f, pz[0], (random.nextFloat() - .5f) * 1.2f, random.nextFloat() * 1.2f, (random.nextFloat() - .5f) * 1.2f, .45f, color))
-        }
-
-        val targetAngle = Math.toDegrees(atan2(dx.toDouble(), dz.toDouble())).toFloat()
-        var angleDiff = targetAngle - headAngle
-        while (angleDiff > 180f) angleDiff -= 360f
-        while (angleDiff < -180f) angleDiff += 360f
-        headAngle += angleDiff * k
-
-        val it = particles.iterator()
-        while (it.hasNext()) {
-            val p = it.next()
-            p.life -= dt; p.vy -= 12f * dt
-            p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt
-            if (p.life <= 0f) it.remove()
-        }
-        shakeAmount = max(0f, shakeAmount - dt * 1.8f)
-
-        val tx: Float; val ty: Float; val tz: Float
-        val lx: Float; val ly: Float; val lz: Float
-        val camK: Float
-        if (camMode == 0) { // Isometric Overview View (Auto-fit on all screens)
-            val safeAspect = max(0.2f, aspect)
-            val reqDistX = (gridN + 3.0f) / (2f * safeAspect * tan(Math.toRadians(25.0)).toFloat())
-            val reqDistZ = (gridN + 3.0f) / (2f * tan(Math.toRadians(25.0)).toFloat())
-            val camScale = max(1.0f, max(reqDistX, reqDistZ) / 22.0f)
-
-            tx = 0f
-            ty = 26f * camScale
-            tz = 16f * camScale
-            lx = 0f; ly = 0f; lz = 0f
-            camK = 1f - exp(-dt * 6f)
-        } else { // Follow Cam View
-            val q = 1f - exp(-dt * 8f)
-            camDx += (dx - camDx) * q; camDz += (dz - camDz) * q
-            val len = sqrt(camDx * camDx + camDz * camDz)
-            if (len > .001f) { camDx /= len; camDz /= len }
-            tx = px[0] - camDx * 5.5f; ty = 4.2f; tz = pz[0] - camDx * 5.5f
-            lx = px[0] + camDx * 4f; ly = .4f; lz = pz[0] + camDx * 4f
-            camK = 1f - exp(-dt * 8f)
-        }
-        eye[0] += (tx - eye[0]) * camK; eye[1] += (ty - eye[1]) * camK; eye[2] += (tz - eye[2]) * camK
-        lookTarget[0] += (lx - lookTarget[0]) * camK; lookTarget[1] += (ly - lookTarget[1]) * camK; lookTarget[2] += (lz - lookTarget[2]) * camK
-    }
-
-    private fun drawMesh(
-        m: Mesh, x: Float, y: Float, z: Float, sx: Float, sy: Float, sz: Float,
-        ry: Float, c: FloatArray, a: Float = 1f, glow: Float = 0f
-    ) {
-        Matrix.setIdentityM(model, 0)
-        Matrix.translateM(model, 0, x, y, z)
-        Matrix.rotateM(model, 0, ry, 0f, 1f, 0f)
-        Matrix.scaleM(model, 0, sx, sy, sz)
-        GLES20.glUniformMatrix4fv(uMHandle, 1, false, model, 0)
-        GLES20.glUniform4f(uColorHandle, c[0], c[1], c[2], a)
-        GLES20.glUniform1f(uGlowHandle, glow)
-        m.buf.position(0)
-        GLES20.glVertexAttribPointer(aPosHandle, 3, GLES20.GL_FLOAT, false, 24, m.buf)
-        GLES20.glEnableVertexAttribArray(aPosHandle)
-        m.buf.position(3)
-        GLES20.glVertexAttribPointer(aNorHandle, 3, GLES20.GL_FLOAT, false, 24, m.buf)
-        GLES20.glEnableVertexAttribArray(aNorHandle)
-        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, m.count)
-    }
-
-    private fun renderScene() {
-        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
-        GLES20.glUseProgram(program)
-
-        val ex = eye[0] + (random.nextFloat() - .5f) * shakeAmount
-        val ey = eye[1] + (random.nextFloat() - .5f) * shakeAmount
-        Matrix.setLookAtM(view, 0, ex, ey, eye[2], lookTarget[0], lookTarget[1], lookTarget[2], 0f, 1f, 0f)
-        Matrix.multiplyMM(vp, 0, proj, 0, view, 0)
-        GLES20.glUniformMatrix4fv(uVPHandle, 1, false, vp, 0)
-        GLES20.glUniform3f(uLightHandle, .4f, 1f, .3f)
-        val fog = rgb(currentTheme().bg)
-        GLES20.glUniform3f(uFogHandle, fog[0], fog[1], fog[2])
-        GLES20.glUniform3f(uCamHandle, ex, ey, eye[2])
-
-        val theme = currentTheme()
-        val floorC = rgb(theme.floor); val wallC = rgb(theme.wall)
-        val gridC = floatArrayOf(
-            floorC[0] * .8f + wallC[0] * .2f, floorC[1] * .8f + wallC[1] * .2f, floorC[2] * .8f + wallC[2] * .2f
-        )
-        val pulseGlow = .5f + sin(elapsedTime * 2.5f) * .15f
-
-        // Floor + Grid
-        drawMesh(cubeMesh, 0f, -.05f, 0f, gridN.toFloat(), .1f, gridN.toFloat(), 0f, floorC)
-        for (i in 0..gridN) {
-            val p = i - gridH
-            drawMesh(cubeMesh, 0f, .006f, p, gridN.toFloat(), .01f, .04f, 0f, gridC)
-            drawMesh(cubeMesh, p, .006f, 0f, .04f, .01f, gridN.toFloat(), 0f, gridC)
-        }
-        // Walls
-        val wallOffset = gridH + .15f
-        drawMesh(cubeMesh, 0f, .35f, -wallOffset, gridN + .6f, .7f, .3f, 0f, wallC, 1f, pulseGlow)
-        drawMesh(cubeMesh, 0f, .35f, wallOffset, gridN + .6f, .7f, .3f, 0f, wallC, 1f, pulseGlow)
-        drawMesh(cubeMesh, -wallOffset, .35f, 0f, .3f, .7f, gridN.toFloat(), 0f, wallC, 1f, pulseGlow)
-        drawMesh(cubeMesh, wallOffset, .35f, 0f, .3f, .7f, gridN.toFloat(), 0f, wallC, 1f, pulseGlow)
-
-        // Obstacles
-        for (i in 0 until obstacles.size) {
-            val h = obstHeights[i]
-            drawMesh(cubeMesh, worldX(obstacles[i].x), h / 2f, worldZ(obstacles[i].z), .9f, h, .9f, 0f, wallC, 1f, .25f)
-        }
-
-        // Ambient 3D Cosmic Starfield Particles
-        val starC = rgb(theme.wall)
-        for (st in starfield) {
-            val sy = st[1] + sin(elapsedTime * 2f + st[0]) * .3f
-            drawMesh(cubeMesh, st[0], sy, st[2], st[3], st[3], st[3], elapsedTime * 30f, starC, .6f, .8f)
-        }
-
-        // Animated Pulsating Glowing Aura Disc below Apple
-        val auraScale = .92f + sin(elapsedTime * 8f) * .18f
-        val auraColor = if (isGoldenApple) floatArrayOf(1f, .85f, .10f) else floatArrayOf(1f, .20f, .30f)
-        drawMesh(sphereMesh, worldX(foodX), .01f, worldZ(foodZ), auraScale, .01f, auraScale, 0f, auraColor, .55f, .9f)
-
-        // Animated Glossy Food / Apple or Rare Golden Apple
-        val foodY = .5f + sin(elapsedTime * 4f) * .12f
-        val foodScale = .76f + sin(elapsedTime * 6f) * .04f
-        val appleColor = if (isGoldenApple) floatArrayOf(1f, .85f, .10f) else floatArrayOf(1f, .20f, .28f)
-        val leafColor = floatArrayOf(.18f, .85f, .30f)
-        drawMesh(sphereMesh, worldX(foodX), foodY, worldZ(foodZ), foodScale, foodScale, foodScale, elapsedTime * 40f, appleColor, 1f, if (isGoldenApple) .8f else .35f)
-        // Green Leaf on Apple
-        drawMesh(sphereMesh, worldX(foodX) + .15f, foodY + .38f, worldZ(foodZ), .22f, .10f, .16f, elapsedTime * 40f, leafColor, 1f, .2f)
-
-        // Power-up
-        activePowerup?.let {
-            if (it.ttl > 3f || floor(elapsedTime * 6f).toInt() % 2 == 0) {
-                drawMesh(cubeMesh, worldX(it.x), .6f + sin(elapsedTime * 4.5f) * .12f, worldZ(it.z), .52f, .52f, .52f, elapsedTime * 180f, powerColor(it.type), 1f, .6f)
-            }
-        }
-
-        // Particle Burst Effects
-        for (p in particles) {
-            val s = .12f * max(p.life, 0f) / .8f
-            drawMesh(cubeMesh, p.x, p.y, p.z, s, s, s, 0f, p.c, 1f, .5f)
-        }
-
-        // Snake Body
-        val alpha = if (fxGhost > 0f) .45f else 1f
-        for (i in snake.size - 1 downTo 0) {
-            val s = if (i == 0) 1.08f else 1.02f * (1f - .25f * i / snake.size)
-            val waveY = .5f + sin(elapsedTime * 9f - i * .35f) * .04f
-            drawMesh(sphereMesh, px[i], waveY, pz[i], s, s, s, 0f, segmentColor(i, snake.size), alpha, .05f)
-        }
-
-        // 3D Snake Eyes & Sticking Tongue
-        val angleRad = Math.toRadians(headAngle.toDouble())
-        val fx = sin(angleRad).toFloat(); val fz = cos(angleRad).toFloat()
-        val rx = cos(angleRad).toFloat(); val rz = -sin(angleRad).toFloat()
-        val white = floatArrayOf(1f, 1f, 1f); val black = floatArrayOf(0f, 0f, 0f)
-        val redTongue = floatArrayOf(1f, .15f, .25f)
-        val headY = .5f + sin(elapsedTime * 9f) * .04f
-
-        // Eyes
-        for (sd in floatArrayOf(-.22f, .22f)) {
-            val eyeX = px[0] + fx * .4f + rx * sd
-            val eyeZ = pz[0] + fz * .4f + rz * sd
-            drawMesh(sphereMesh, eyeX, headY + .22f, eyeZ, .26f, .26f, .26f, 0f, white, 1f, .4f)
-            drawMesh(sphereMesh, eyeX + fx * .08f, headY + .22f, eyeZ + fz * .08f, .12f, .12f, .12f, 0f, black)
-        }
-
-        // Animated 3D Sticking Tongue
-        val tongueLen = .2f + max(0f, sin(elapsedTime * 14f) * .28f)
-        val tongueX = px[0] + fx * (.5f + tongueLen * .5f)
-        val tongueZ = pz[0] + fz * (.5f + tongueLen * .5f)
-        drawMesh(cubeMesh, tongueX, headY, tongueZ, .08f, .04f, tongueLen, Math.toDegrees(angleRad).toFloat(), redTongue, 1f, .3f)
-
-        // 👑 Golden Crown on Snake Head for High Level (Level >= 5)
-        if (level >= 5 || score >= 100) {
-            val crownGold = floatArrayOf(1f, .85f, .15f)
-            drawMesh(cubeMesh, px[0], headY + .45f, pz[0], .35f, .12f, .35f, elapsedTime * 60f, crownGold, 1f, .8f)
-        }
-    }
-}
-
-/** Saari sounds code se banti hain (koi mp3/wav file nahi chahiye). */
-object Sfx {
-    @Volatile
-    var muted = false
-
-    private const val SR = 22050
-    private val pool = Executors.newCachedThreadPool()
-
-    private fun tone(f: Double, ms: Int, vol: Double = .3, slide: Double = 0.0, type: Int = 0): ShortArray {
-        val n = SR * ms / 1000
-        val out = ShortArray(n)
-        var phase = 0.0
-        for (i in 0 until n) {
-            val p = i.toDouble() / n
-            phase += 2 * Math.PI * (f + slide * p) / SR
-            val sv = sin(phase)
-            val s = if (type == 0) sv else if (sv > 0) 1.0 else -1.0
-            val env = (1 - p).pow(1.5)
-            out[i] = (s * env * vol * 32767).toInt().toShort()
-        }
-        return out
-    }
-
-    private fun mix(vararg parts: Pair<Int, ShortArray>): ShortArray {
-        var len = 0
-        for ((d, a) in parts) len = max(len, d * SR / 1000 + a.size)
-        val out = IntArray(len)
-        for ((d, a) in parts) {
-            val o = d * SR / 1000
-            for (i in a.indices) out[o + i] += a[i].toInt()
-        }
-        return ShortArray(len) { out[it].coerceIn(-32768, 32767).toShort() }
-    }
-
-    private val eatS by lazy { mix(0 to tone(520.0, 110, .25, 500.0, 1), 70 to tone(880.0, 130, .2)) }
-    private val turnS by lazy { tone(220.0, 40, .12) }
-    private val levelS by lazy {
-        mix(
-            0 to tone(523.0, 200, .2, 0.0, 1), 90 to tone(659.0, 200, .2, 0.0, 1),
-            180 to tone(784.0, 200, .2, 0.0, 1), 270 to tone(1047.0, 260, .2, 0.0, 1)
-        )
-    }
-    private val overS by lazy { mix(0 to tone(300.0, 600, .3, -250.0, 1), 150 to tone(150.0, 700, .25, -100.0, 1)) }
-    private val powerS by lazy { mix(0 to tone(700.0, 100, .25, 600.0), 80 to tone(1000.0, 150, .2)) }
-    private val clickS by lazy { tone(660.0, 60, .2) }
-
-    private fun play(data: ShortArray) {
-        if (muted) return
-        pool.execute {
-            try {
-                val track = AudioTrack.Builder()
-                    .setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_GAME)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                            .build()
-                    )
-                    .setAudioFormat(
-                        AudioFormat.Builder()
-                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                            .setSampleRate(SR)
-                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                            .build()
-                    )
-                    .setBufferSizeInBytes(data.size * 2)
-                    .setTransferMode(AudioTrack.MODE_STATIC)
-                    .build()
-                track.write(data, 0, data.size)
-                track.play()
-                Thread.sleep(data.size * 1000L / SR + 100)
-                track.release()
-            } catch (_: Exception) {
-            }
-        }
-    }
-
-    fun eat() = play(eatS)
-    fun turn() = play(turnS)
-    fun level() = play(levelS)
-    fun over() = play(overS)
-    fun power() = play(powerS)
-    fun click() = play(clickS)
 }

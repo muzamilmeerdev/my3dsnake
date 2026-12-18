@@ -353,7 +353,7 @@ class MainActivity : AppCompatActivity(), GameListener {
             }
 
             val btnUpdate = Button(context).apply {
-                text = "▶  UPDATE NOW (v1.5)"
+                text = "▶  UPDATE NOW"
                 isAllCaps = false
                 textSize = 15f
                 setTextColor(0xFF04281A.toInt())
@@ -449,14 +449,6 @@ class MainActivity : AppCompatActivity(), GameListener {
             true
         }
 
-        // ----- 🌟 TOP DEVELOPER WATERMARK BANNER (100% VISIBLE AT TOP) -----
-        val tvTopWatermark = label("Developed by muzamilmeerdev", 11f, bold = true, color = 0xEE38F2A0.toInt()).apply {
-            gravity = Gravity.CENTER
-            background = pill(0xE60A0F1E.toInt(), 0x5538F2A0.toInt(), r = 12)
-            setPadding(dp(16), dp(3), dp(16), dp(3))
-        }
-        root.addView(tvTopWatermark, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(14) })
-
         // ----- Modern Glassmorphic HUD (Top Bar) -----
         tvScore = label("🎯 0", 15f)
         tvBest = label("🏆 ${prefs.getInt("best", 0)}", 15f)
@@ -483,7 +475,7 @@ class MainActivity : AppCompatActivity(), GameListener {
 
         val hud = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16), dp(40), dp(16), 0)
+            setPadding(dp(16), dp(54), dp(16), 0)
             addView(LinearLayout(context).apply { gravity = Gravity.START; addView(box(tvScore)) },
                 LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             addView(centerBar)
@@ -493,10 +485,10 @@ class MainActivity : AppCompatActivity(), GameListener {
         root.addView(hud, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
 
         tvFx = label("", 14f).apply { gravity = Gravity.CENTER; alpha = 1f }
-        root.addView(tvFx, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply { topMargin = dp(100) })
+        root.addView(tvFx, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply { topMargin = dp(106) })
 
         tvToast = label("", 22f, color = green).apply { gravity = Gravity.CENTER; alpha = 0f }
-        root.addView(tvToast, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply { topMargin = dp(144) })
+        root.addView(tvToast, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply { topMargin = dp(148) })
 
         tvBanner = label("", 44f, color = green).apply { gravity = Gravity.CENTER; alpha = 0f }
         tvBannerSub = label("", 17f).apply { gravity = Gravity.CENTER; alpha = 0f }
@@ -531,15 +523,15 @@ class MainActivity : AppCompatActivity(), GameListener {
         }
         root.addView(bottomBar, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START))
 
-        // ===== Spacious & Elegant Main Menu Card Overlay =====
-        tvTitle = label("🐉 3D SNAKE MASTER", 30f, color = green).apply {
+        // ===== 🏆 PRO-LEVEL ARCADE MENU CARD OVERLAY =====
+        tvTitle = label("🐉 3D SNAKE MASTER", 26f, color = green).apply {
             gravity = Gravity.CENTER
-            setShadowLayer(14f, 0f, 0f, green)
+            setShadowLayer(16f, 0f, 0f, green)
         }
 
-        tvMsg = label("100 Levels • Continuous Snake Growth 🐍", 13f, false, 0xFFB0C0E0.toInt()).apply {
+        tvMsg = label("100 Levels • Ultra 3D Slither", 13f, false, 0xFFB0C0E0.toInt()).apply {
             gravity = Gravity.CENTER
-            setPadding(0, dp(4), 0, dp(14))
+            setPadding(0, dp(4), 0, dp(16))
         }
 
         // Difficulty Selector Bar
@@ -587,11 +579,11 @@ class MainActivity : AppCompatActivity(), GameListener {
         btnContinue = Button(this).apply {
             text = if (savedLevel > 1) "▶  CONTINUE (LV $savedLevel/100)" else "▶  PLAY GAME"
             isAllCaps = false
-            textSize = 16f
+            textSize = 15f
             setTextColor(0xFF04281A.toInt())
             setTypeface(typeface, Typeface.BOLD)
             background = pill(green, 0xFF55FFBA.toInt(), r = 28)
-            setPadding(dp(36), dp(14), dp(36), dp(14))
+            setPadding(dp(36), dp(12), dp(36), dp(12))
             setOnClickListener {
                 Sfx.click()
                 glView.queueEvent { renderer.startAtLevel(savedLevel) }
@@ -665,9 +657,9 @@ class MainActivity : AppCompatActivity(), GameListener {
             addView(btnLinkedin, LinearLayout.LayoutParams(-2, -2))
         }
 
-        val devCreditLabel = label("Made with ❤ by Muzamil Ahmad Mir", 11f, bold = false, color = 0xAA8899BB.toInt()).apply {
+        val devCreditLabel = label("Developed by muzamilmeerdev", 11f, bold = true, color = 0xEE38F2A0.toInt()).apply {
             gravity = Gravity.CENTER
-            setPadding(0, dp(6), 0, 0)
+            setPadding(0, dp(8), 0, 0)
         }
 
         overlay = LinearLayout(this).apply {
@@ -676,7 +668,7 @@ class MainActivity : AppCompatActivity(), GameListener {
             val card = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
                 background = pill(0xF20A0F1E.toInt(), 0x5538F2A0.toInt(), r = 32)
-                setPadding(dp(28), dp(28), dp(28), dp(24))
+                setPadding(dp(24), dp(24), dp(24), dp(20))
                 addView(tvTitle)
                 addView(tvMsg)
                 addView(diffLayout, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = dp(16) })
@@ -716,7 +708,7 @@ class MainActivity : AppCompatActivity(), GameListener {
             setPadding(0, dp(8), 0, 0)
         }
 
-        val tvSplashDev = label("Developed by Muzamil Ahmad Mir", 11f, bold = false, color = 0x80B0C0E0.toInt()).apply {
+        val tvSplashDev = label("Developed by muzamilmeerdev", 11f, bold = true, color = 0xEE38F2A0.toInt()).apply {
             gravity = Gravity.CENTER
         }
 
@@ -1178,7 +1170,7 @@ class GameRenderer(
         applyThemeBackground()
         moveInterval = calcLevelSpeed()
         spawnObstacles()
-        spawnFood()
+        maybeSpawnFood()
         clearPowerups()
         notifyHud()
     }
@@ -1324,12 +1316,16 @@ class GameRenderer(
             val n = snake.size
             px[n - 1] = px[n - 2]; pz[n - 1] = pz[n - 2]
             if (eaten >= needApples) levelUp()
-            maybeSpawnPowerup()
-            spawnFood()
+            maybeSpawnFood()
             notifyHud()
         } else {
             snake.removeAt(snake.size - 1)
         }
+    }
+
+    private fun maybeSpawnFood() {
+        maybeSpawnPowerup()
+        spawnFood()
     }
 
     // ---------- Frame Loop ----------
